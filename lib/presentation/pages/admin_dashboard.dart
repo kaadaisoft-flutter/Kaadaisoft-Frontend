@@ -27,7 +27,9 @@ import '../widgets/receipt_dialog.dart';
 import '../../utils/api_config.dart';
 import 'payment_requests_content.dart';
 import '../../services/fcm_service.dart';
+import '../../services/session_manager.dart';
 import '../../utils/notification_helper.dart';
+import '../../utils/web_utils.dart';
 import '../widgets/qr_scanner_dialog.dart';
 import 'attendance_content.dart';
 import 'professionals_content.dart';
@@ -51,7 +53,7 @@ class AdminDashboard extends StatefulWidget {
   State<AdminDashboard> createState() => _AdminDashboardState();
 }
 
-class _AdminDashboardState extends State<AdminDashboard> with SingleTickerProviderStateMixin {
+class _AdminDashboardState extends State<AdminDashboard> with SingleTickerProviderStateMixin, WidgetsBindingObserver {
   // Current active menu item
   String _activeItem = 'Dashboard';
   final List<String> _navigationHistory = [];
@@ -120,7 +122,7 @@ class _AdminDashboardState extends State<AdminDashboard> with SingleTickerProvid
   void _navigateTo(String item) {
     if (item == 'Attendance') {
       final isTa = Provider.of<LocaleProvider>(context, listen: false).locale.languageCode == 'ta';
-      if (kIsWeb && widget.userRole != 1) {
+      if (kIsWeb && widget.userRole != 1 && widget.userRole != 4) {
         showStatusDialog(
           context,
           title: isTa ? 'மொபைல் செயலி அம்சம்' : 'Mobile App Feature',
@@ -131,7 +133,7 @@ class _AdminDashboardState extends State<AdminDashboard> with SingleTickerProvid
         );
         return;
       }
-      if (widget.userRole != 1 && !_canScanAttendance) {
+      if (widget.userRole != 1 && widget.userRole != 4 && !_canScanAttendance) {
         showStatusDialog(
           context,
           title: isTa ? 'அனுமதி மறுக்கப்பட்டது' : 'Access Restricted',
@@ -389,9 +391,49 @@ class _AdminDashboardState extends State<AdminDashboard> with SingleTickerProvid
   }
 
   List<dynamic> _pendingPayments = [];
+  Timer? _sessionWatchdogTimer;
+  VoidCallback? _disposeWebWakeListener;
+  bool _isSessionExpiring = false;
+
+  bool _handleHardwareKey(KeyEvent event) {
+    SessionManager.recordUserActivity();
+    return false;
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (kIsWeb && state == AppLifecycleState.resumed) {
+      _checkWebSessionExpiry();
+    }
+  }
+
+  Future<void> _checkWebSessionExpiry() async {
+    if (!kIsWeb || _isSessionExpiring || !mounted) return;
+    final expired = await SessionManager.isWebSessionExpired(reloadPrefs: true);
+    if (!expired || _isSessionExpiring || !mounted) return;
+
+    _isSessionExpiring = true;
+    _statsTimer?.cancel();
+    _sessionWatchdogTimer?.cancel();
+    await SessionManager.clearSession();
+
+    if (!mounted) return;
+    Navigator.of(context, rootNavigator: true).pushAndRemoveUntil(
+      MaterialPageRoute(
+        builder: (_) => const LoginPage(showSessionExpiredMessage: true),
+      ),
+      (route) => false,
+    );
+  }
 
   @override
   void dispose() {
+    if (kIsWeb) {
+      WidgetsBinding.instance.removeObserver(this);
+      HardwareKeyboard.instance.removeHandler(_handleHardwareKey);
+      _disposeWebWakeListener?.call();
+      _sessionWatchdogTimer?.cancel();
+    }
     _globalSearchController.dispose();
     _statsTimer?.cancel();
     _dashboardScrollController.dispose();
@@ -402,6 +444,16 @@ class _AdminDashboardState extends State<AdminDashboard> with SingleTickerProvid
   @override
   void initState() {
     super.initState();
+    if (kIsWeb) {
+      WidgetsBinding.instance.addObserver(this);
+      HardwareKeyboard.instance.addHandler(_handleHardwareKey);
+      _disposeWebWakeListener = registerWebWakeListener(_checkWebSessionExpiry);
+      _sessionWatchdogTimer = Timer.periodic(
+        const Duration(seconds: 30),
+        (_) => _checkWebSessionExpiry(),
+      );
+      WidgetsBinding.instance.addPostFrameCallback((_) => _checkWebSessionExpiry());
+    }
     _globalSearchController.addListener(() {
       setState(() {});
     });
@@ -784,7 +836,7 @@ class _AdminDashboardState extends State<AdminDashboard> with SingleTickerProvid
   }
 
   Future<void> _checkScannerPermission() async {
-    if (widget.userRole == 1) {
+    if (widget.userRole == 1 || widget.userRole == 4) {
       if (mounted) setState(() => _canScanAttendance = true);
       return;
     }
@@ -2568,12 +2620,14 @@ class _AdminDashboardState extends State<AdminDashboard> with SingleTickerProvid
     );
 
     if (confirm == true) {
+      _statsTimer?.cancel();
+      _sessionWatchdogTimer?.cancel();
       final prefs = await SharedPreferences.getInstance();
-      await prefs.clear();
+      await SessionManager.clearSession(prefs);
       if (mounted) {
-        Navigator.pushReplacement(
-          context,
+        Navigator.of(context, rootNavigator: true).pushAndRemoveUntil(
           MaterialPageRoute(builder: (context) => const LoginPage()),
+          (route) => false,
         );
       }
     }

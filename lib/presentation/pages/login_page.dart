@@ -2,7 +2,6 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
-import 'package:shared_preferences/shared_preferences.dart';
 import 'package:provider/provider.dart';
 import '../../l10n/app_localizations.dart';
 import '../../providers/locale_provider.dart';
@@ -16,11 +15,17 @@ import '../widgets/forgot_password_dialog.dart';
 import 'terms_and_conditions_page.dart';
 import 'privacy_policy_page.dart';
 import '../../services/fcm_service.dart';
+import '../../services/session_manager.dart';
 
 class LoginPage extends StatefulWidget {
   final String? redirectMemberId;
+  final bool showSessionExpiredMessage;
 
-  const LoginPage({super.key, this.redirectMemberId});
+  const LoginPage({
+    super.key,
+    this.redirectMemberId,
+    this.showSessionExpiredMessage = false,
+  });
 
   @override
   State<LoginPage> createState() => _LoginPageState();
@@ -34,6 +39,25 @@ class _LoginPageState extends State<LoginPage> {
   int _selectedMinLength = 10;
   int _selectedMaxLength = 10;
   String _selectedDialCode = '+91';
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.showSessionExpiredMessage) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        final bool isTa = Localizations.localeOf(context).languageCode == 'ta';
+        showStatusDialog(
+          context,
+          title: isTa ? 'அமர்வு காலாவதியானது' : 'Session Expired',
+          message: isTa
+              ? 'பாதுகாப்பு காரணங்களுக்காக 1 மணி நேரத்திற்குப் பிறகு உங்கள் அமர்வு காலாவதியானது. தயவுசெய்து மீண்டும் உள்நுழையவும்.'
+              : 'Your session has expired after 1 hour of inactivity for security reasons. Please log in again.',
+          type: DialogType.warning,
+        );
+      });
+    }
+  }
 
   Future<void> _handleLogin() async {
     final mobile = _mobileController.text.trim();
@@ -105,12 +129,12 @@ class _LoginPageState extends State<LoginPage> {
             return;
           }
 
-          // Save session data
-          final prefs = await SharedPreferences.getInstance();
-          await prefs.setInt('userId', data['user']['id']);
-          await prefs.setString('userName', data['user']['name'] ?? 'User');
-          await prefs.setInt('userRole', data['user']['role'] ?? 3);
-          await prefs.setBool('isLoggedIn', true);
+          // Save session data with login/activity timestamps
+          await SessionManager.saveLoginSession(
+            userId: data['user']['id'],
+            userName: data['user']['name'] ?? 'User',
+            userRole: data['user']['role'] ?? 3,
+          );
 
           // Register device FCM token for push notifications
           FcmService.updateTokenForUser(data['user']['id']);
@@ -143,7 +167,45 @@ class _LoginPageState extends State<LoginPage> {
             final rawDetail = data['detail'].toString();
             errorMsg = rawDetail;
             final lower = rawDetail.toLowerCase();
-            if (lower.contains('rejected')) {
+            if (lower.contains('account has been disabled') || lower.contains('disabled')) {
+              dialogTitle = isTa ? 'கணக்கு முடக்கப்பட்டுள்ளது' : 'Account Disabled';
+              dialogType = DialogType.warning;
+              actionUrl = 'https://kaadaikulam.org/contact';
+              actionUrlLabel = isTa ? 'தொடர்பு கொள்ள: kaadaikulam.org/contact' : 'Contact: kaadaikulam.org/contact';
+
+              String reason = '';
+              String coordInfo = '';
+              for (final line in rawDetail.split('\n')) {
+                final trimmed = line.trim();
+                if (trimmed.startsWith('Reason:')) {
+                  reason = trimmed.substring('Reason:'.length).trim();
+                } else if (trimmed.startsWith('Coordinator:')) {
+                  coordInfo = trimmed.substring('Coordinator:'.length).trim();
+                }
+              }
+
+              if (isTa) {
+                final buf = StringBuffer('உங்கள் உறுப்பினர் கணக்கு முடக்கப்பட்டுள்ளது.');
+                if (reason.isNotEmpty) {
+                  buf.write('\nகாரணம்: $reason');
+                }
+                buf.write('\n\nதொடர்பு விவரங்கள்:');
+                if (coordInfo.isNotEmpty) {
+                  buf.write('\nஒருங்கிணைப்பாளர்: $coordInfo');
+                }
+                errorMsg = buf.toString();
+              } else {
+                final buf = StringBuffer('Your member account has been disabled.');
+                if (reason.isNotEmpty) {
+                  buf.write('\nReason: $reason');
+                }
+                buf.write('\n\nContact Details:');
+                if (coordInfo.isNotEmpty) {
+                  buf.write('\nCoordinator: $coordInfo');
+                }
+                errorMsg = buf.toString();
+              }
+            } else if (lower.contains('rejected')) {
               dialogTitle = isTa ? 'பதிவு நிராகரிக்கப்பட்டது' : 'Registration Rejected';
               actionUrl = 'https://kaadaikulam.org/contact';
               actionUrlLabel = isTa ? 'தொடர்பு கொள்ள: kaadaikulam.org/contact' : 'kaadaikulam.org/contact';
@@ -364,11 +426,11 @@ class _LoginPageState extends State<LoginPage> {
                         
                         // Proceed to login completion
                         if (mounted) {
-                          final prefs = await SharedPreferences.getInstance();
-                          await prefs.setInt('userId', user['id']);
-                          await prefs.setString('userName', user['name'] ?? 'User');
-                          await prefs.setInt('userRole', user['role'] ?? 3);
-                          await prefs.setBool('isLoggedIn', true);
+                          await SessionManager.saveLoginSession(
+                            userId: user['id'],
+                            userName: user['name'] ?? 'User',
+                            userRole: user['role'] ?? 3,
+                          );
 
                           Navigator.pushReplacement(
                             context, 

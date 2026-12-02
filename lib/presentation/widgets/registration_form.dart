@@ -7,10 +7,12 @@ import 'package:kaadaisoft/presentation/pages/terms_and_conditions_page.dart';
 import 'package:kaadaisoft/presentation/pages/privacy_policy_page.dart';
 import 'dart:convert';
 import 'package:file_picker/file_picker.dart' as fp_pkg;
+import 'package:image_picker/image_picker.dart' as img_picker;
 import 'package:cross_file/cross_file.dart';
 import 'custom_dropdown_search.dart';
 import 'package:intl_phone_field/intl_phone_field.dart';
 import 'custom_dialog.dart';
+import 'camera_capture_dialog.dart';
 import 'custom_phone_field.dart';
 import '../../utils/api_config.dart';
 import '../../services/geo_data_service.dart';
@@ -2483,86 +2485,87 @@ class _RegistrationFormState extends State<RegistrationForm> {
       }
     }
 
+    final bool isPassport = label.contains('Passport') || label.contains('Photo');
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         _buildLabelText(label),
         const SizedBox(height: 6),
-        MouseRegion(
-          cursor: SystemMouseCursors.click,
-          child: GestureDetector(
-            onTap: () async {
-              final bool isPassport = label.contains('Passport') || label.contains('Photo');
-              final allowedExtensions = isPassport ? ['jpg', 'jpeg', 'png', 'webp'] : ['jpg', 'jpeg', 'png', 'pdf'];
-              final result = await fp_pkg.FilePicker.pickFiles(
-                type: fp_pkg.FileType.custom,
-                allowedExtensions: allowedExtensions,
-                withData: kIsWeb,
-              );
-              if (result != null && result.files.isNotEmpty && (result.files.single.path != null || result.files.single.bytes != null)) {
-                final file = result.files.single;
-                final ext = (file.extension ?? file.name.split('.').last).toLowerCase();
-                if (!allowedExtensions.contains(ext)) {
-                  if (mounted) {
-                    showStatusDialog(
-                      context,
-                      title: 'Validation Error',
-                      message: isPassport
-                          ? 'Only image files (JPG, JPEG, PNG, WEBP) are allowed for Passport Photo.'
-                          : 'Only JPG, JPEG, PNG, and PDF document formats are supported.',
-                      type: DialogType.error,
-                    );
-                  }
-                  return;
-                }
-                if (file.size > 5 * 1024 * 1024) {
-                  if (mounted) {
-                    showStatusDialog(
-                      context,
-                      title: 'Validation Error',
-                      message: 'File size exceeds the allowed limit of 5 MB.',
-                      type: DialogType.error,
-                    );
-                  }
-                  return;
-                }
-                setState(() {
-                  final xFile = file.path != null ? XFile(file.path!, name: file.name) : XFile.fromData(file.bytes!, name: file.name);
-                  if (label.contains('Passport')) _memberImage = xFile;
-                  else if (label.contains('Community')) _communityCert = xFile;
-                });
-              }
-            },
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
-              decoration: BoxDecoration(
-                color: Colors.white.withOpacity(0.9),
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: selectedFile != null ? accentGold : borderColor, width: 1.5),
-                boxShadow: selectedFile != null ? [
-                  BoxShadow(color: accentGold.withOpacity(0.1), blurRadius: 4, spreadRadius: 1)
-                ] : null,
-              ),
-              child: Row(
-                children: [
-                  if (previewWidget != null) ...[
-                    previewWidget!,
-                    const SizedBox(width: 12),
-                  ] else ...[
-                    Icon(selectedFile != null ? Icons.check_circle : Icons.cloud_upload_outlined, 
-                      size: 20, color: selectedFile != null ? accentGold : Colors.grey),
-                    const SizedBox(width: 10),
-                  ],
-                  Expanded(child: Text(selectedFile != null ? selectedFile!.name : 'Choose file...', 
-                    style: TextStyle(
-                      color: selectedFile != null ? Colors.black87 : Colors.grey[600], 
-                      fontSize: 13, 
-                      fontWeight: selectedFile != null ? FontWeight.w500 : FontWeight.normal,
-                      overflow: TextOverflow.ellipsis
-                    ))),
-                ],
-              ),
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          decoration: BoxDecoration(
+            color: Colors.white.withOpacity(0.9),
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(
+              color: (label.contains('*') && selectedFile == null && _showMandatoryErrors)
+                  ? Colors.red.shade600
+                  : (selectedFile != null ? accentGold : borderColor),
+              width: 1.5,
             ),
+            boxShadow: selectedFile != null ? [
+              BoxShadow(color: accentGold.withOpacity(0.1), blurRadius: 4, spreadRadius: 1)
+            ] : null,
+          ),
+          child: Row(
+            children: [
+              Expanded(
+                child: MouseRegion(
+                  cursor: SystemMouseCursors.click,
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: () => _handleRegistrationFileTap(label, isPassport),
+                    child: Row(
+                      children: [
+                        if (previewWidget != null) ...[
+                          previewWidget!,
+                          const SizedBox(width: 12),
+                        ] else ...[
+                          Icon(selectedFile != null ? Icons.check_circle : Icons.cloud_upload_outlined,
+                            size: 20, color: selectedFile != null ? accentGold : Colors.grey),
+                          const SizedBox(width: 10),
+                        ],
+                        Expanded(
+                          child: Text(
+                            selectedFile != null ? selectedFile!.name : (AppLocalizations.of(context)?.chooseFile ?? 'Choose file...'),
+                            style: TextStyle(
+                              color: selectedFile != null ? Colors.black87 : Colors.grey[600],
+                              fontSize: 13,
+                              fontWeight: selectedFile != null ? FontWeight.w500 : FontWeight.normal,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+              if (selectedFile != null) ...[
+                const SizedBox(width: 8),
+                Tooltip(
+                  message: 'Remove',
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(16),
+                    onTap: () {
+                      setState(() {
+                        if (label.contains('Passport')) _memberImage = null;
+                        else if (label.contains('Community')) _communityCert = null;
+                      });
+                    },
+                    child: Container(
+                      padding: const EdgeInsets.all(5),
+                      decoration: BoxDecoration(
+                        color: Colors.red.shade50,
+                        shape: BoxShape.circle,
+                        border: Border.all(color: Colors.red.shade200),
+                      ),
+                      child: const Icon(Icons.close, color: Colors.red, size: 16),
+                    ),
+                  ),
+                ),
+              ],
+            ],
           ),
         ),
         if (label.contains('*') && selectedFile == null && _showMandatoryErrors)
@@ -2572,6 +2575,197 @@ class _RegistrationFormState extends State<RegistrationForm> {
           ),
       ],
     );
+  }
+
+  Future<void> _handleRegistrationFileTap(String label, bool isPassport) async {
+    if (isPassport) {
+      final isTamil = Localizations.localeOf(context).languageCode == 'ta';
+      await showDialog(
+        context: context,
+        barrierDismissible: true,
+        builder: (ctx) {
+          return Center(
+            child: Material(
+              color: Colors.transparent,
+              child: Container(
+                width: 380,
+                margin: const EdgeInsets.symmetric(horizontal: 20),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(20),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withOpacity(0.15),
+                      blurRadius: 20,
+                      offset: const Offset(0, 8),
+                    ),
+                  ],
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 20, horizontal: 20),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          const SizedBox(width: 24),
+                          Text(
+                            isTamil ? 'புகைப்படம் தேர்வு செய்க' : 'Select Photo Source',
+                            style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Color(0xFF33201C)),
+                          ),
+                          InkWell(
+                            onTap: () => Navigator.pop(ctx),
+                            borderRadius: BorderRadius.circular(16),
+                            child: const Padding(
+                              padding: EdgeInsets.all(4),
+                              child: Icon(Icons.close, size: 20, color: Colors.grey),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 18),
+                      ListTile(
+                        contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                        tileColor: Colors.grey.shade50,
+                        leading: Container(
+                          padding: const EdgeInsets.all(10),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFC49A3C).withOpacity(0.12),
+                            shape: BoxShape.circle,
+                          ),
+                          child: const Icon(Icons.camera_alt, color: Color(0xFFC49A3C)),
+                        ),
+                        title: Text(
+                          isTamil ? 'கேமரா (Camera)' : 'Camera',
+                          style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
+                        ),
+                        subtitle: Text(
+                          isTamil ? 'நேரடியாக படம் எடுக்க' : 'Take a photo directly',
+                          style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
+                        ),
+                        onTap: () async {
+                          Navigator.pop(ctx);
+                          if (kIsWeb) {
+                            final captured = await CameraCaptureDialog.show(
+                              context,
+                              title: isTamil ? 'புகைப்படம் எடுக்க' : 'Take Photo',
+                            );
+                            if (captured != null && mounted) {
+                              setState(() => _memberImage = captured);
+                            }
+                          } else {
+                            try {
+                              final picker = img_picker.ImagePicker();
+                              final picked = await picker.pickImage(
+                                source: img_picker.ImageSource.camera,
+                                imageQuality: 85,
+                                maxWidth: 1600,
+                                maxHeight: 1600,
+                              );
+                              if (picked != null) {
+                                final length = await picked.length();
+                                if (length > 5 * 1024 * 1024) {
+                                  if (mounted) {
+                                    showStatusDialog(
+                                      context,
+                                      title: 'Validation Error',
+                                      message: 'File size exceeds the allowed limit of 5 MB.',
+                                      type: DialogType.error,
+                                    );
+                                  }
+                                  return;
+                                }
+                                if (mounted) {
+                                  setState(() => _memberImage = picked);
+                                }
+                              }
+                            } catch (e) {
+                              debugPrint('Error capturing photo from camera: $e');
+                            }
+                          }
+                        },
+                      ),
+                      const SizedBox(height: 10),
+                      ListTile(
+                        contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                        tileColor: Colors.grey.shade50,
+                        leading: Container(
+                          padding: const EdgeInsets.all(10),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFF651F10).withOpacity(0.12),
+                            shape: BoxShape.circle,
+                          ),
+                          child: const Icon(Icons.photo_library, color: Color(0xFF651F10)),
+                        ),
+                        title: Text(
+                          isTamil ? 'கேலரி / கோப்புகள் (Gallery / Files)' : 'Gallery / Files',
+                          style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
+                        ),
+                        subtitle: Text(
+                          isTamil ? 'சேமிக்கப்பட்ட படத்தை தேர்வு செய்ய' : 'Choose existing photo',
+                          style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
+                        ),
+                        onTap: () {
+                          Navigator.pop(ctx);
+                          _pickRegistrationFile(label, isPassport);
+                        },
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          );
+        },
+      );
+    } else {
+      await _pickRegistrationFile(label, isPassport);
+    }
+  }
+
+  Future<void> _pickRegistrationFile(String label, bool isPassport) async {
+    final allowedExtensions = isPassport ? ['jpg', 'jpeg', 'png', 'webp'] : ['jpg', 'jpeg', 'png', 'pdf'];
+    final result = await fp_pkg.FilePicker.pickFiles(
+      type: fp_pkg.FileType.custom,
+      allowedExtensions: allowedExtensions,
+      withData: kIsWeb,
+    );
+    if (result != null && result.files.isNotEmpty && (result.files.single.path != null || result.files.single.bytes != null)) {
+      final file = result.files.single;
+      final ext = (file.extension ?? file.name.split('.').last).toLowerCase();
+      if (!allowedExtensions.contains(ext)) {
+        if (mounted) {
+          showStatusDialog(
+            context,
+            title: 'Validation Error',
+            message: isPassport
+                ? 'Only image files (JPG, JPEG, PNG, WEBP) are allowed for Passport Photo.'
+                : 'Only JPG, JPEG, PNG, and PDF document formats are supported.',
+            type: DialogType.error,
+          );
+        }
+        return;
+      }
+      if (file.size > 5 * 1024 * 1024) {
+        if (mounted) {
+          showStatusDialog(
+            context,
+            title: 'Validation Error',
+            message: 'File size exceeds the allowed limit of 5 MB.',
+            type: DialogType.error,
+          );
+        }
+        return;
+      }
+      setState(() {
+        final xFile = file.path != null ? XFile(file.path!, name: file.name) : XFile.fromData(file.bytes!, name: file.name);
+        if (label.contains('Passport')) _memberImage = xFile;
+        else if (label.contains('Community')) _communityCert = xFile;
+      });
+    }
   }
 
   Widget _buildTextArea(String label, TextEditingController controller, bool isMobile, {FocusNode? focusNode}) {

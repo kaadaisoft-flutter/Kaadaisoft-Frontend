@@ -8,6 +8,7 @@ import 'providers/locale_provider.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:firebase_core/firebase_core.dart';
 import 'services/fcm_service.dart';
+import 'services/session_manager.dart';
 import 'utils/web_utils.dart';
 import 'presentation/pages/splash_screen.dart';
 import 'presentation/pages/login_page.dart';
@@ -20,13 +21,24 @@ void main() async {
   if (kIsWeb) {
     try {
       final prefs = await SharedPreferences.getInstance();
-      final isLoggedIn = prefs.getBool('isLoggedIn') ?? false;
-      initialAuth = {
-        'isLoggedIn': isLoggedIn,
-        'userId': prefs.getInt('userId'),
-        'userName': prefs.getString('userName'),
-        'userRole': prefs.getInt('userRole'),
-      };
+      final wasLoggedIn = prefs.getBool(SessionManager.keyIsLoggedIn) ?? false;
+      if (wasLoggedIn && await SessionManager.isWebSessionExpired()) {
+        await SessionManager.clearSession(prefs);
+        initialAuth = {
+          'isLoggedIn': false,
+          'sessionExpired': true,
+        };
+      } else if (wasLoggedIn) {
+        await SessionManager.touchSession(prefs);
+        initialAuth = {
+          'isLoggedIn': true,
+          'userId': prefs.getInt(SessionManager.keyUserId),
+          'userName': prefs.getString(SessionManager.keyUserName),
+          'userRole': prefs.getInt(SessionManager.keyUserRole),
+        };
+      } else {
+        initialAuth = {'isLoggedIn': false};
+      }
     } catch (e) {
       debugPrint("Auth read error: $e");
     }
@@ -79,6 +91,7 @@ class _MyAppState extends State<MyApp> {
     Widget homeScreen;
     if (kIsWeb) {
       final bool isLoggedIn = widget.initialAuth?['isLoggedIn'] ?? false;
+      final bool sessionExpired = widget.initialAuth?['sessionExpired'] ?? false;
       if (isLoggedIn) {
         homeScreen = AdminDashboard(
           userId: widget.initialAuth?['userId'],
@@ -87,7 +100,10 @@ class _MyAppState extends State<MyApp> {
           initialViewMemberId: viewMemberId,
         );
       } else {
-        homeScreen = LoginPage(redirectMemberId: viewMemberId);
+        homeScreen = LoginPage(
+          redirectMemberId: viewMemberId,
+          showSessionExpiredMessage: sessionExpired,
+        );
       }
     } else {
       homeScreen = SplashScreen(redirectMemberId: viewMemberId);
@@ -100,6 +116,16 @@ class _MyAppState extends State<MyApp> {
         locale: localeProvider.locale,
         supportedLocales: AppLocalizations.supportedLocales,
         localizationsDelegates: AppLocalizations.localizationsDelegates,
+        builder: (context, child) {
+          if (!kIsWeb || child == null) return child ?? const SizedBox.shrink();
+          return Listener(
+            behavior: HitTestBehavior.translucent,
+            onPointerDown: (_) => SessionManager.recordUserActivity(),
+            onPointerMove: (_) => SessionManager.recordUserActivity(),
+            onPointerSignal: (_) => SessionManager.recordUserActivity(),
+            child: child,
+          );
+        },
         theme: ThemeData(
           useMaterial3: true,
           colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFF5D1712)),

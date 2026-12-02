@@ -37,6 +37,7 @@ import '../../l10n/app_localizations.dart';
 import '../../utils/web_helper_stub.dart' if (dart.library.html) 'dart:html' as html;
 
 import '../widgets/qr_scanner_dialog.dart';
+import '../widgets/update_member_role_dialog.dart';
 
 
 
@@ -155,7 +156,13 @@ class _MembersContentState extends State<MembersContent> {
 
   String? _selectedPrivilegeType = 'All';
 
-  final List<String> _privilegeTypes = ['All', 'Privilege Member', 'Standard Member', 'Rejected Member'];
+  final List<String> _privilegeTypes = ['All', 'Privilege Member', 'Standard Member', 'Disabled Member', 'Rejected Member'];
+
+  String? _selectedRoleFilter = 'All';
+
+  final List<String> _roleFilters = ['All', 'Manager', 'Coordinator', 'Member'];
+
+  bool get _isManagerRole => widget.role == 1 || widget.role == 4;
 
 
 
@@ -238,7 +245,7 @@ class _MembersContentState extends State<MembersContent> {
 
   void _showAddMemberDialog() {
 
-    if (widget.role == 1) {
+    if (_isManagerRole) {
 
       final isTa = Localizations.localeOf(context).languageCode == 'ta';
 
@@ -508,8 +515,17 @@ class _MembersContentState extends State<MembersContent> {
       queryParts.add('privilege_type=privilege');
     } else if (_selectedPrivilegeType == 'Standard Member') {
       queryParts.add('privilege_type=standard');
+    } else if (_selectedPrivilegeType == 'Disabled Member') {
+      queryParts.add('privilege_type=disabled');
     } else if (_selectedPrivilegeType == 'Rejected Member') {
       queryParts.add('privilege_type=rejected');
+    }
+    if (_selectedRoleFilter == 'Manager') {
+      queryParts.add('role_filter=manager');
+    } else if (_selectedRoleFilter == 'Coordinator') {
+      queryParts.add('role_filter=coordinator');
+    } else if (_selectedRoleFilter == 'Member') {
+      queryParts.add('role_filter=member');
     }
 
     return queryParts.join('&');
@@ -1035,6 +1051,8 @@ class _MembersContentState extends State<MembersContent> {
 
                                             final String rejectReason = (member['RejectReason'] ?? member['rejectreason'] ?? member['reject_reason'] ?? '').toString();
 
+                                            final String disabledReason = (member['disabled_reason'] ?? '').toString();
+
                                             final String? privilegeId = member['privilege_id']?.toString();
 
                                             final String approvedStatus = (member['Approvedstatus'] ?? member['approvedstatus'] ?? 'Verified').toString().trim().toLowerCase();
@@ -1044,6 +1062,8 @@ class _MembersContentState extends State<MembersContent> {
                                             final bool showPrivilegeId = isPrivilege && isStatusActive && privilegeId != null && privilegeId.isNotEmpty;
 
                                             final bool hasPhoto = member['Memberimage'] != null && member['Memberimage'].toString().isNotEmpty && member['Memberimage'].toString() != 'null';
+
+                                            final int currentMemberRole = int.tryParse(member['Role']?.toString() ?? '3') ?? 3;
 
                                             return _buildFixedTableRow(
 
@@ -1057,6 +1077,8 @@ class _MembersContentState extends State<MembersContent> {
 
                                               member['Id'].toString(),
 
+                                              memberRole: currentMemberRole,
+
                                               isPrivilege: isPrivilege && !isDisabled && !isRejected,
 
                                               privilegeId: showPrivilegeId ? privilegeId : null,
@@ -1068,6 +1090,8 @@ class _MembersContentState extends State<MembersContent> {
                                               isRejected: isRejected,
 
                                               rejectReason: rejectReason,
+
+                                              disabledReason: disabledReason,
 
                                             );
 
@@ -1321,7 +1345,9 @@ class _MembersContentState extends State<MembersContent> {
 
                 userId: memberId,
 
-                userRole: 1, // Admin/Manager
+                userRole: widget.role ?? 1, // Admin/Manager
+
+                requesterId: widget.userId,
 
                 userData: data,
 
@@ -1758,303 +1784,238 @@ class _MembersContentState extends State<MembersContent> {
 
 
   Future<void> _toggleMemberDisabledStatus(String memberId, String name, bool currentDisabledState) async {
-
+    final isTa = Localizations.localeOf(context).languageCode == 'ta';
     final bool newDisabledState = !currentDisabledState;
-
-    final String actionTitle = newDisabledState ? 'Disable ID Card' : 'Enable ID Card';
-
-
+    final String actionTitle = newDisabledState
+        ? (isTa ? 'உறுப்பினரை முடக்கு' : 'Disable Member')
+        : (isTa ? 'உறுப்பினரை இயக்கு' : 'Enable Member');
 
     String? enteredReason;
-
     bool confirm = false;
 
-
-
     if (newDisabledState) {
-
       final TextEditingController reasonController = TextEditingController();
-
+      String? selectedPreset;
       String? errorMessage;
 
-
+      final List<Map<String, String>> presetReasons = [
+        {'en': 'Duplicate Member Account', 'ta': 'நகல் உறுப்பினர் கணக்கு'},
+        {'en': 'Incomplete / Unverified Details', 'ta': 'முழுமையற்ற / சரிபார்க்கப்படாத விவரங்கள்'},
+        {'en': 'Community Rule Violation', 'ta': 'சமூக விதி மீறல்'},
+        {'en': 'Requested by Member', 'ta': 'உறுப்பினர் கோரிக்கையின் பேரில்'},
+        {'en': 'Other', 'ta': 'மற்றவை (குறிப்பிடுக)'},
+      ];
 
       final result = await showDialog<Map<String, dynamic>>(
-
         context: context,
-
         builder: (context) => StatefulBuilder(
-
           builder: (context, setDialogState) => AlertDialog(
-
             backgroundColor: Colors.white,
-
             surfaceTintColor: Colors.white,
-
-            title: Text(actionTitle, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
-
-            content: SingleChildScrollView(
-
-              child: Column(
-
-                mainAxisSize: MainAxisSize.min,
-
-                crossAxisAlignment: CrossAxisAlignment.start,
-
-                children: [
-
-                  Text(
-
-                    'Are you sure you want to disable the ID card and account for "$name"?\n\nThe member will NOT be able to log in or populate their details.',
-
-                    style: const TextStyle(fontSize: 14),
-
-                  ),
-
-                  const SizedBox(height: 16),
-
-                  TextField(
-
-                    controller: reasonController,
-
-                    maxLines: 3,
-
-                    decoration: InputDecoration(
-
-                      labelText: 'Reason for disabling *',
-
-                      hintText: 'Enter reason for disabling member...',
-
-                      alignLabelWithHint: true,
-
-                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
-
-                      errorText: errorMessage,
-
-                    ),
-
-                    onChanged: (val) {
-
-                      if (errorMessage != null && val.trim().isNotEmpty) {
-
-                        setDialogState(() => errorMessage = null);
-
-                      }
-
-                    },
-
-                  ),
-
-                ],
-
-              ),
-
-            ),
-
-            actions: [
-
-              TextButton(
-
-                onPressed: () => Navigator.pop(context, {'confirm': false}),
-
-                child: const Text('Cancel', style: TextStyle(color: Colors.black54)),
-
-              ),
-
-              ElevatedButton(
-
-                onPressed: () {
-
-                  final reasonText = reasonController.text.trim();
-
-                  if (reasonText.isEmpty) {
-
-                    setDialogState(() {
-
-                      errorMessage = 'Reason is required';
-
-                    });
-
-                    return;
-
-                  }
-
-                  Navigator.pop(context, {'confirm': true, 'reason': reasonText});
-
-                },
-
-                style: ElevatedButton.styleFrom(
-
-                  backgroundColor: Colors.red,
-
-                  foregroundColor: Colors.white,
-
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+            title: Row(
+              children: [
+                const Icon(Icons.person_off_outlined, color: Colors.red),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(actionTitle, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
                 ),
-
-                child: const Text('Disable'),
-
+              ],
+            ),
+            content: SizedBox(
+              width: 440,
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      isTa
+                          ? '"$name" அவர்களின் கணக்கை முடக்க விரும்புகிறீர்களா?\n\nமுடக்கப்பட்ட உறுப்பினர் உள்நுழைய முடியாது; தொடர்பு விவரங்கள் அவருக்குக் காண்பிக்கப்படும்.'
+                          : 'Are you sure you want to disable the member account for "$name"?\n\nWhen this user attempts to log in, login will be blocked and Contact Details will be shown.',
+                      style: const TextStyle(fontSize: 13.5, color: Colors.black87, height: 1.4),
+                    ),
+                    const SizedBox(height: 14),
+                    Text(
+                      isTa ? 'காரணத்தைத் தேர்ந்தெடுக்கவும்:' : 'Select a reason:',
+                      style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: Colors.black87),
+                    ),
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      children: presetReasons.map((item) {
+                        final valEn = item['en']!;
+                        final label = isTa ? item['ta']! : valEn;
+                        final isSelected = selectedPreset == valEn;
+                        return ChoiceChip(
+                          label: Text(label, style: TextStyle(fontSize: 12, color: isSelected ? Colors.white : Colors.black87)),
+                          selected: isSelected,
+                          selectedColor: const Color(0xFF5D1712),
+                          checkmarkColor: Colors.white,
+                          backgroundColor: Colors.grey.shade100,
+                          onSelected: (_) {
+                            setDialogState(() {
+                              selectedPreset = valEn;
+                              errorMessage = null;
+                              if (valEn != 'Other') {
+                                reasonController.text = valEn;
+                              } else {
+                                reasonController.clear();
+                              }
+                            });
+                          },
+                        );
+                      }).toList(),
+                    ),
+                    const SizedBox(height: 14),
+                    TextField(
+                      controller: reasonController,
+                      maxLines: 3,
+                      decoration: InputDecoration(
+                        labelText: isTa ? 'முடக்குவதற்கான காரணம் *' : 'Reason for disabling *',
+                        hintText: isTa ? 'காரணத்தை உள்ளிடவும்...' : 'Enter reason for disabling member...',
+                        alignLabelWithHint: true,
+                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+                        errorText: errorMessage,
+                      ),
+                      onChanged: (val) {
+                        if (errorMessage != null && val.trim().isNotEmpty) {
+                          setDialogState(() => errorMessage = null);
+                        }
+                      },
+                    ),
+                  ],
+                ),
               ),
-
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(context, {'confirm': false}),
+                child: Text(isTa ? 'ரத்து செய்' : 'Cancel', style: const TextStyle(color: Colors.black54)),
+              ),
+              ElevatedButton.icon(
+                onPressed: () {
+                  final reasonText = reasonController.text.trim();
+                  if (reasonText.isEmpty) {
+                    setDialogState(() {
+                      errorMessage = isTa ? 'காரணம் அவசியம்' : 'Reason is required';
+                    });
+                    return;
+                  }
+                  Navigator.pop(context, {'confirm': true, 'reason': reasonText});
+                },
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: Colors.red.shade700,
+                  foregroundColor: Colors.white,
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                ),
+                icon: const Icon(Icons.person_off_outlined, size: 16),
+                label: Text(isTa ? 'உறுப்பினரை முடக்கு' : 'Disable Member'),
+              ),
             ],
-
           ),
-
         ),
-
       );
 
-
-
       if (result != null && result['confirm'] == true) {
-
         confirm = true;
-
         enteredReason = result['reason'];
-
       }
-
     } else {
-
       final bool? res = await showDialog<bool>(
-
         context: context,
-
         builder: (context) => AlertDialog(
-
           backgroundColor: Colors.white,
-
           surfaceTintColor: Colors.white,
-
-          title: Text(actionTitle, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
-
-          content: Text('Are you sure you want to re-enable the ID card and account for "$name"?', style: const TextStyle(fontSize: 14)),
-
-          actions: [
-
-            TextButton(
-
-              onPressed: () => Navigator.pop(context, false),
-
-              child: const Text('Cancel', style: TextStyle(color: Colors.black54)),
-
-            ),
-
-            ElevatedButton(
-
-              onPressed: () => Navigator.pop(context, true),
-
-              style: ElevatedButton.styleFrom(
-
-                backgroundColor: Colors.green,
-
-                foregroundColor: Colors.white,
-
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+          title: Row(
+            children: [
+              const Icon(Icons.check_circle_outline, color: Colors.green),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(actionTitle, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
               ),
-
-              child: const Text('Enable'),
-
+            ],
+          ),
+          content: Text(
+            isTa
+                ? '"$name" அவர்களின் உறுப்பினர் கணக்கை மீண்டும் இயக்க விரும்புகிறீர்களா?'
+                : 'Are you sure you want to re-enable the member account for "$name"?',
+            style: const TextStyle(fontSize: 14),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: Text(isTa ? 'ரத்து செய்' : 'Cancel', style: const TextStyle(color: Colors.black54)),
             ),
-
+            ElevatedButton.icon(
+              onPressed: () => Navigator.pop(context, true),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: Colors.green.shade700,
+                foregroundColor: Colors.white,
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+              ),
+              icon: const Icon(Icons.check_circle_outline, size: 16),
+              label: Text(isTa ? 'உறுப்பினரை இயக்கு' : 'Enable Member'),
+            ),
           ],
-
         ),
-
       );
 
       confirm = res == true;
-
     }
 
-
-
     if (confirm) {
-
       setState(() => _isLoading = true);
-
       try {
-
         final Map<String, dynamic> bodyData = {
-
           'member_id': memberId,
-
           'is_disabled': newDisabledState,
-
+          'requester_id': widget.userId,
         };
-
         if (newDisabledState && enteredReason != null) {
-
           bodyData['disabled_reason'] = enteredReason;
-
         }
-
-
 
         final response = await http.post(
-
           Uri.parse(ApiConfig.toggleMemberDisabledStatus),
-
           headers: {'Content-Type': 'application/json'},
-
           body: jsonEncode(bodyData),
-
         );
 
-
-
+        final resBody = jsonDecode(response.body);
         if (response.statusCode == 200) {
-
           final int idx = _members.indexWhere((m) => m['Id'].toString() == memberId.toString());
-
           if (idx != -1) {
-
             setState(() {
-
               _members[idx]['is_disabled'] = newDisabledState;
-
+              _members[idx]['disabled_reason'] = newDisabledState ? enteredReason : null;
             });
-
           }
 
           if (mounted) {
-
             showStatusDialog(
-
               context,
-
-              title: 'Success',
-
-              message: 'Member ID card has been ${newDisabledState ? "disabled" : "enabled"} successfully.',
-
+              title: isTa ? 'வெற்றி' : 'Success',
+              message: newDisabledState
+                  ? (isTa ? 'உறுப்பினர் கணக்கு வெற்றிகரமாக முடக்கப்பட்டது.' : 'Member account has been disabled successfully.')
+                  : (isTa ? 'உறுப்பினர் கணக்கு வெற்றிகரமாக இயக்கப்பட்டது.' : 'Member account has been re-enabled successfully.'),
               type: DialogType.success,
-
             );
-
             _fetchMembers(resetPage: false);
-
           }
-
         } else {
-
           if (mounted) {
-
             showStatusDialog(
-
               context,
-
-              title: 'Error',
-
-              message: 'Failed to update member status.',
-
+              title: isTa ? 'பிழை' : 'Error',
+              message: resBody['detail']?.toString() ?? 'Failed to update member status.',
               type: DialogType.error,
-
             );
-
             setState(() => _isLoading = false);
-
           }
-
         }
-
       } catch (e) {
 
         if (mounted) {
@@ -2774,7 +2735,23 @@ class _MembersContentState extends State<MembersContent> {
 
 
 
-  Widget _buildFixedTableRow(String sno, String id, String name, String mobile, String memberId, {bool isPrivilege = false, String? privilegeId, bool isDisabled = false, bool hasPhoto = false, bool isRejected = false, String rejectReason = ''}) {
+  Future<void> _showUpdateRoleDialog(String numericMemberId, String familyId, String name, String mobile, int currentRole) async {
+    final updatedRole = await UpdateMemberRoleDialog.show(
+      context,
+      targetMemberId: numericMemberId,
+      familyId: familyId,
+      memberName: name,
+      mobile: mobile,
+      currentRole: currentRole,
+      requesterId: widget.userId,
+      requesterRole: widget.role ?? 3,
+    );
+    if (updatedRole != null && mounted) {
+      _fetchMembers(resetPage: false);
+    }
+  }
+
+  Widget _buildFixedTableRow(String sno, String id, String name, String mobile, String memberId, {int memberRole = 3, bool isPrivilege = false, String? privilegeId, bool isDisabled = false, bool hasPhoto = false, bool isRejected = false, String rejectReason = '', String disabledReason = ''}) {
 
     final isTa = Localizations.localeOf(context).languageCode == 'ta';
 
@@ -2953,11 +2930,86 @@ class _MembersContentState extends State<MembersContent> {
                           case 'id_card':
                             _downloadSingleIdCard(memberId, id);
                             break;
+                          case 'update_role':
+                            _showUpdateRoleDialog(memberId, id, name, mobile, memberRole);
+                            break;
                           case 'invite':
                             _sendIndividualInvite(memberId, name, mobile);
                             break;
                           case 'toggle_disable':
                             _toggleMemberDisabledStatus(memberId, name, isDisabled);
+                            break;
+                          case 'disabled_reason':
+                            showDialog(
+                              context: context,
+                              builder: (ctx) => AlertDialog(
+                                backgroundColor: Colors.white,
+                                surfaceTintColor: Colors.white,
+                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                                title: Row(
+                                  children: [
+                                    Icon(Icons.person_off_outlined, color: Colors.red.shade700),
+                                    const SizedBox(width: 8),
+                                    Expanded(
+                                      child: Text(
+                                        isTa ? 'முடக்கப்பட்ட காரணம்' : 'Disabled Member Reason',
+                                        style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                content: Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      isTa ? 'உறுப்பினர்: $name' : 'Member: $name',
+                                      style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                                    ),
+                                    const SizedBox(height: 6),
+                                    Text(
+                                      isTa ? 'காரணம்:' : 'Reason:',
+                                      style: const TextStyle(color: Colors.black54, fontSize: 12),
+                                    ),
+                                    const SizedBox(height: 6),
+                                    Container(
+                                      width: double.infinity,
+                                      padding: const EdgeInsets.all(10),
+                                      decoration: BoxDecoration(
+                                        color: Colors.red.shade50,
+                                        borderRadius: BorderRadius.circular(8),
+                                        border: Border.all(color: Colors.red.shade200),
+                                      ),
+                                      child: Text(
+                                        disabledReason.isNotEmpty
+                                            ? disabledReason
+                                            : (isTa ? 'காரணம் குறிப்பிடப்படவில்லை' : 'No reason specified'),
+                                        style: TextStyle(color: Colors.red.shade900, fontWeight: FontWeight.w500, fontSize: 13),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                actions: [
+                                  TextButton(
+                                    onPressed: () => Navigator.pop(ctx),
+                                    child: Text(isTa ? 'மூடு' : 'Close'),
+                                  ),
+                                  ElevatedButton.icon(
+                                    style: ElevatedButton.styleFrom(
+                                      backgroundColor: Colors.green.shade700,
+                                      foregroundColor: Colors.white,
+                                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
+                                    ),
+                                    onPressed: () {
+                                      Navigator.pop(ctx);
+                                      _toggleMemberDisabledStatus(memberId, name, true);
+                                    },
+                                    icon: const Icon(Icons.check_circle_outline, size: 16),
+                                    label: Text(isTa ? 'உறுப்பினரை இயக்கு' : 'Enable Member'),
+                                  ),
+                                ],
+                              ),
+                            );
                             break;
                           case 'rejection_reason':
                             showDialog(
@@ -3025,9 +3077,6 @@ class _MembersContentState extends State<MembersContent> {
                               ),
                             );
                             break;
-                          case 'reject':
-                            _rejectMember(memberId, name);
-                            break;
                         }
                       },
                       itemBuilder: (BuildContext context) => [
@@ -3070,6 +3119,25 @@ class _MembersContentState extends State<MembersContent> {
                           ),
                           const PopupMenuDivider(height: 8),
                         ],
+                        if (_isManagerRole && !isRejected && !isDisabled)
+                          PopupMenuItem<String>(
+                            value: 'update_role',
+                            height: 38,
+                            child: Row(
+                              children: [
+                                const Icon(Icons.manage_accounts_outlined, size: 16, color: Color(0xFF6A1B9A)),
+                                const SizedBox(width: 10),
+                                Text(
+                                  isTa ? 'பதவியை மாற்று' : 'Update Role',
+                                  style: const TextStyle(
+                                    fontSize: 12.5,
+                                    fontWeight: FontWeight.w600,
+                                    color: Color(0xFF6A1B9A),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
                         PopupMenuItem<String>(
                           value: 'id_card',
                           height: 38,
@@ -3102,50 +3170,52 @@ class _MembersContentState extends State<MembersContent> {
                             ],
                           ),
                         ),
-                        const PopupMenuDivider(height: 8),
-                        PopupMenuItem<String>(
-                          value: 'toggle_disable',
-                          height: 38,
-                          child: Row(
-                            children: [
-                              Icon(
-                                isDisabled ? Icons.check_circle_outline : Icons.block,
-                                size: 16,
-                                color: isDisabled ? Colors.green : Colors.orange.shade800,
+                        if (!isRejected) ...[
+                          const PopupMenuDivider(height: 8),
+                          if (isDisabled)
+                            PopupMenuItem<String>(
+                              value: 'disabled_reason',
+                              height: 38,
+                              child: Row(
+                                children: [
+                                  Icon(Icons.info_outline, size: 16, color: Colors.orange.shade800),
+                                  const SizedBox(width: 10),
+                                  Text(
+                                    isTa ? 'முடக்கப்பட்ட காரணம்' : 'View Disabled Reason',
+                                    style: TextStyle(
+                                      fontSize: 12.5,
+                                      fontWeight: FontWeight.w500,
+                                      color: Colors.orange.shade900,
+                                    ),
+                                  ),
+                                ],
                               ),
-                              const SizedBox(width: 10),
-                              Text(
-                                isDisabled
-                                    ? (isTa ? 'அடையாள அட்டை இயக்கு' : 'Enable ID Card')
-                                    : (isTa ? 'அடையாள அட்டை முடக்கு' : 'Disable ID Card'),
-                                style: TextStyle(
-                                  fontSize: 12.5,
-                                  fontWeight: FontWeight.w500,
-                                  color: isDisabled ? Colors.green.shade800 : Colors.orange.shade900,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        if (!isRejected)
+                            ),
                           PopupMenuItem<String>(
-                            value: 'reject',
+                            value: 'toggle_disable',
                             height: 38,
                             child: Row(
                               children: [
-                                const Icon(Icons.person_remove_outlined, size: 16, color: Colors.red),
+                                Icon(
+                                  isDisabled ? Icons.check_circle_outline : Icons.person_off_outlined,
+                                  size: 16,
+                                  color: isDisabled ? Colors.green.shade700 : Colors.red.shade700,
+                                ),
                                 const SizedBox(width: 10),
                                 Text(
-                                  isTa ? 'உறுப்பினரை நிராகரி' : 'Reject Member',
-                                  style: const TextStyle(
+                                  isDisabled
+                                      ? (isTa ? 'உறுப்பினரை இயக்கு' : 'Enable Member')
+                                      : (isTa ? 'உறுப்பினரை முடக்கு' : 'Disable Member'),
+                                  style: TextStyle(
                                     fontSize: 12.5,
-                                    fontWeight: FontWeight.w500,
-                                    color: Colors.red,
+                                    fontWeight: FontWeight.w600,
+                                    color: isDisabled ? Colors.green.shade800 : Colors.red.shade700,
                                   ),
                                 ),
                               ],
                             ),
                           ),
+                        ],
                       ],
                     ),
                   ),
@@ -4924,7 +4994,7 @@ class _MembersContentState extends State<MembersContent> {
 
                     // Location Filters
 
-                    if (widget.role == 1) ...[
+                    if (_isManagerRole) ...[
 
                       Wrap(
 
@@ -5119,25 +5189,67 @@ class _MembersContentState extends State<MembersContent> {
                           width: itemWidth,
                           child: _buildFilterDropdown(
                             isTa ? 'உறுப்பினர் வகை:' : 'Member Type:',
-                            isTa ? ['அனைத்தும்', 'சிறப்பு உறுப்பினர் (Privilege)', 'வழக்கமான உறுப்பினர் (Standard)', 'நிராகரிக்கப்பட்டவை (Rejected)'] : _privilegeTypes,
+                            isTa
+                                ? [
+                                    'அனைத்தும்',
+                                    'சிறப்பு உறுப்பினர் (Privilege)',
+                                    'வழக்கமான உறுப்பினர் (Standard)',
+                                    'முடக்கப்பட்ட உறுப்பினர்கள் (Disabled)',
+                                    'நிராகரிக்கப்பட்டவை (Rejected)'
+                                  ]
+                                : _privilegeTypes,
                             isTa
                                 ? (_selectedPrivilegeType == 'Privilege Member'
                                     ? 'சிறப்பு உறுப்பினர் (Privilege)'
                                     : (_selectedPrivilegeType == 'Standard Member'
                                         ? 'வழக்கமான உறுப்பினர் (Standard)'
-                                        : (_selectedPrivilegeType == 'Rejected Member'
-                                            ? 'நிராகரிக்கப்பட்டவை (Rejected)'
-                                            : 'அனைத்தும்')))
+                                        : (_selectedPrivilegeType == 'Disabled Member'
+                                            ? 'முடக்கப்பட்ட உறுப்பினர்கள் (Disabled)'
+                                            : (_selectedPrivilegeType == 'Rejected Member'
+                                                ? 'நிராகரிக்கப்பட்டவை (Rejected)'
+                                                : 'அனைத்தும்'))))
                                 : _selectedPrivilegeType,
                             (v) {
                               if (v != null) {
                                 if (isTa) {
                                   if (v == 'சிறப்பு உறுப்பினர் (Privilege)') _selectedPrivilegeType = 'Privilege Member';
                                   else if (v == 'வழக்கமான உறுப்பினர் (Standard)') _selectedPrivilegeType = 'Standard Member';
+                                  else if (v == 'முடக்கப்பட்ட உறுப்பினர்கள் (Disabled)') _selectedPrivilegeType = 'Disabled Member';
                                   else if (v == 'நிராகரிக்கப்பட்டவை (Rejected)') _selectedPrivilegeType = 'Rejected Member';
                                   else _selectedPrivilegeType = 'All';
                                 } else {
                                   _selectedPrivilegeType = v;
+                                }
+                                setState(() {});
+                                _fetchMembers();
+                              }
+                            },
+                          ),
+                        ),
+
+                        SizedBox(
+                          width: itemWidth,
+                          child: _buildFilterDropdown(
+                            isTa ? 'பதவி:' : 'Role:',
+                            isTa
+                                ? ['அனைத்தும்', 'மேலாளர் (Manager)', 'ஒருங்கிணைப்பாளர் (Coordinator)', 'உறுப்பினர் (Member)']
+                                : _roleFilters,
+                            isTa
+                                ? (_selectedRoleFilter == 'Manager'
+                                    ? 'மேலாளர் (Manager)'
+                                    : (_selectedRoleFilter == 'Coordinator'
+                                        ? 'ஒருங்கிணைப்பாளர் (Coordinator)'
+                                        : (_selectedRoleFilter == 'Member' ? 'உறுப்பினர் (Member)' : 'அனைத்தும்')))
+                                : _selectedRoleFilter,
+                            (v) {
+                              if (v != null) {
+                                if (isTa) {
+                                  if (v == 'மேலாளர் (Manager)') _selectedRoleFilter = 'Manager';
+                                  else if (v == 'ஒருங்கிணைப்பாளர் (Coordinator)') _selectedRoleFilter = 'Coordinator';
+                                  else if (v == 'உறுப்பினர் (Member)') _selectedRoleFilter = 'Member';
+                                  else _selectedRoleFilter = 'All';
+                                } else {
+                                  _selectedRoleFilter = v;
                                 }
                                 setState(() {});
                                 _fetchMembers();
@@ -5625,6 +5737,8 @@ class _MembersContentState extends State<MembersContent> {
 
       _selectedPrivilegeType = 'All';
 
+      _selectedRoleFilter = 'All';
+
       _selectedLastLoginDate = null;
 
     });
@@ -5809,6 +5923,25 @@ class _MembersContentState extends State<MembersContent> {
                   children: [
                     Expanded(
                       child: _buildQuickFilterPill(
+                        label: isTa ? 'முடக்கப்பட்டவை' : 'Disabled Members',
+                        icon: Icons.person_off_outlined,
+                        iconColor: Colors.orange.shade800,
+                        isSelected: _selectedPrivilegeType == 'Disabled Member',
+                        selectedBgColor: Colors.orange.shade50,
+                        selectedBorderColor: Colors.orange.shade800,
+                        selectedTextColor: Colors.orange.shade900,
+                        isFullWidth: true,
+                        onTap: () {
+                          if (_selectedPrivilegeType != 'Disabled Member') {
+                            setState(() => _selectedPrivilegeType = 'Disabled Member');
+                            _fetchMembers();
+                          }
+                        },
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: _buildQuickFilterPill(
                         label: isTa ? 'நிராகரிக்கப்பட்டவை' : 'Rejected Members',
                         icon: Icons.cancel_outlined,
                         iconColor: Colors.red.shade700,
@@ -5867,6 +6000,22 @@ class _MembersContentState extends State<MembersContent> {
             onTap: () {
               if (_selectedPrivilegeType != 'Standard Member') {
                 setState(() => _selectedPrivilegeType = 'Standard Member');
+                _fetchMembers();
+              }
+            },
+          ),
+          const SizedBox(width: 8),
+          _buildQuickFilterPill(
+            label: isTa ? 'முடக்கப்பட்டவை' : 'Disabled Members',
+            icon: Icons.person_off_outlined,
+            iconColor: Colors.orange.shade800,
+            isSelected: _selectedPrivilegeType == 'Disabled Member',
+            selectedBgColor: Colors.orange.shade50,
+            selectedBorderColor: Colors.orange.shade800,
+            selectedTextColor: Colors.orange.shade900,
+            onTap: () {
+              if (_selectedPrivilegeType != 'Disabled Member') {
+                setState(() => _selectedPrivilegeType = 'Disabled Member');
                 _fetchMembers();
               }
             },

@@ -2,6 +2,7 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../../services/session_manager.dart';
 import 'login_page.dart';
 import 'admin_dashboard.dart';
 
@@ -89,6 +90,7 @@ class _SplashScreenState extends State<SplashScreen>
 
     final authData = results[0] as Map<String, dynamic>;
     final bool isLoggedIn = authData['isLoggedIn'] ?? false;
+    final bool sessionExpired = authData['sessionExpired'] ?? false;
 
     Widget nextScreen;
     if (isLoggedIn) {
@@ -99,7 +101,10 @@ class _SplashScreenState extends State<SplashScreen>
         initialViewMemberId: widget.redirectMemberId,
       );
     } else {
-      nextScreen = LoginPage(redirectMemberId: widget.redirectMemberId);
+      nextScreen = LoginPage(
+        redirectMemberId: widget.redirectMemberId,
+        showSessionExpiredMessage: sessionExpired,
+      );
     }
 
     // Smooth transition to next screen (instant on web, smooth fade on mobile)
@@ -119,12 +124,19 @@ class _SplashScreenState extends State<SplashScreen>
   Future<Map<String, dynamic>> _checkAuth() async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      final isLoggedIn = prefs.getBool('isLoggedIn') ?? false;
+      final isLoggedIn = prefs.getBool(SessionManager.keyIsLoggedIn) ?? false;
+      if (kIsWeb && isLoggedIn && await SessionManager.isWebSessionExpired()) {
+        await SessionManager.clearSession(prefs);
+        return {'isLoggedIn': false, 'sessionExpired': true};
+      }
+      if (kIsWeb && isLoggedIn) {
+        await SessionManager.touchSession(prefs);
+      }
       return {
         'isLoggedIn': isLoggedIn,
-        'userId': prefs.getInt('userId'),
-        'userName': prefs.getString('userName'),
-        'userRole': prefs.getInt('userRole'),
+        'userId': prefs.getInt(SessionManager.keyUserId),
+        'userName': prefs.getString(SessionManager.keyUserName),
+        'userRole': prefs.getInt(SessionManager.keyUserRole),
       };
     } catch (e) {
       debugPrint('Error reading session: $e');

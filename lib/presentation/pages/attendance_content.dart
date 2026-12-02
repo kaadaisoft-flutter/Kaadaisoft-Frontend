@@ -1096,11 +1096,11 @@ class _ScannerPermissionDialogState extends State<_ScannerPermissionDialog> {
     final validUsers = _users.where((u) {
       final status = (u['Approvedstatus'] ?? '').toString();
       final role = u['Role'];
-      return status == 'Verified' || role == 1 || role == 2;
+      return status == 'Verified' || role == 1 || role == 4 || role == 2;
     }).toList();
 
     final authorizedCount = validUsers.where((u) {
-      final isAdmin = u['Role'] == 1;
+      final isAdmin = u['Role'] == 1 || u['Role'] == 4;
       return isAdmin || u['can_scan_attendance'] == true || u['can_scan_attendance']?.toString() == '1';
     }).length;
     final coordCount = validUsers.where((u) => u['Role'] == 2).length;

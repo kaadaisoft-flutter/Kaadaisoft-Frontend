@@ -10,6 +10,8 @@ import 'package:http/http.dart' as http;
 
 import 'package:file_picker/file_picker.dart' as fp_pkg;
 
+import 'package:image_picker/image_picker.dart' as img_picker;
+
 import 'package:cross_file/cross_file.dart';
 
 import 'package:intl_phone_field/countries.dart';
@@ -26,6 +28,10 @@ import '../widgets/loading_spinner.dart';
 
 import '../widgets/custom_dialog.dart';
 
+import '../widgets/camera_capture_dialog.dart';
+
+import '../widgets/update_member_role_dialog.dart';
+
 import '../../utils/api_config.dart';
 
 
@@ -36,13 +42,15 @@ class UpdateDetailsContent extends StatefulWidget {
 
   final int userRole;
 
+  final dynamic requesterId;
+
   final Map<String, dynamic> userData;
 
   final VoidCallback onBack;
 
   final String? title;
 
-  const UpdateDetailsContent({super.key, required this.userId, required this.userRole, required this.userData, required this.onBack, this.title});
+  const UpdateDetailsContent({super.key, required this.userId, required this.userRole, this.requesterId, required this.userData, required this.onBack, this.title});
 
 
 
@@ -208,6 +216,20 @@ class _UpdateDetailsContentState extends State<UpdateDetailsContent> {
   dynamic _communityCert;
   bool _removeMemberImage = false;
   bool _removeCommunityCert = false;
+  bool _photoError = false;
+  late int _targetSystemRole;
+
+  bool get _isManagerViewer => widget.userRole == 1 || widget.userRole == 4;
+
+  bool get _hasValidMemberPhoto {
+    if (_removeMemberImage || _memberImage == null) return false;
+    if (_memberImage is XFile) return true;
+    if (_memberImage is String) {
+      final s = _memberImage.toString().trim();
+      return s.isNotEmpty && s != 'null' && s != 'None' && s != 'No image';
+    }
+    return false;
+  }
 
   
 
@@ -627,6 +649,7 @@ class _UpdateDetailsContentState extends State<UpdateDetailsContent> {
       _communityCert = null;
     }
     _removeCommunityCert = false;
+    _targetSystemRole = int.tryParse((d['Role'] ?? d['role'] ?? '3').toString()) ?? 3;
 
 
 
@@ -983,13 +1006,35 @@ class _UpdateDetailsContentState extends State<UpdateDetailsContent> {
 
 
   Future<void> _submit() async {
+    final isFormValid = _formKey.currentState!.validate();
+    final hasPhoto = _hasValidMemberPhoto;
+    if (!hasPhoto) {
+      setState(() => _photoError = true);
+    }
 
-    if (!_formKey.currentState!.validate()) {
-
+    if (!isFormValid) {
       _scrollController.animateTo(0, duration: const Duration(milliseconds: 300), curve: Curves.easeInOut);
-
       return;
+    }
 
+    if (!hasPhoto) {
+      if (_scrollController.hasClients) {
+        _scrollController.animateTo(
+          _scrollController.position.maxScrollExtent,
+          duration: const Duration(milliseconds: 300),
+          curve: Curves.easeInOut,
+        );
+      }
+      final isTa = Localizations.localeOf(context).languageCode == 'ta';
+      showStatusDialog(
+        context,
+        title: isTa ? 'புகைப்படம் அவசியம்' : 'Missing Documents',
+        message: isTa
+            ? 'தயவுசெய்து பாஸ்போர்ட் புகைப்படத்தை பதிவேற்றவும்.'
+            : 'Passport Photo is mandatory. Please upload a photo.',
+        type: DialogType.warning,
+      );
+      return;
     }
 
     setState(() => _isSaving = true);
@@ -1496,11 +1541,21 @@ class _UpdateDetailsContentState extends State<UpdateDetailsContent> {
 
                 children: [
 
-                  if (widget.userRole == 1) ...[
+                  if (_isManagerViewer) ...[
 
                     _buildMembershipTypeSection(isMobile),
 
-                    const SizedBox(height: 24),
+                    const SizedBox(height: 16),
+
+                    if (widget.requesterId != null && widget.requesterId.toString() != widget.userId.toString()) ...[
+
+                      _buildSystemRoleSection(isMobile),
+
+                      const SizedBox(height: 24),
+
+                    ] else
+
+                      const SizedBox(height: 8),
 
                   ],
 
@@ -1578,7 +1633,7 @@ class _UpdateDetailsContentState extends State<UpdateDetailsContent> {
 
                       child: ElevatedButton(
 
-                        onPressed: _isSaving || !_isConfirmed || (widget.userRole != 1 && !_hasChanges()) ? null : _submit,
+                        onPressed: _isSaving || !_isConfirmed || (!_isManagerViewer && !_hasChanges()) ? null : _submit,
 
                         style: ElevatedButton.styleFrom(
 
@@ -2654,23 +2709,28 @@ class _UpdateDetailsContentState extends State<UpdateDetailsContent> {
 
 
   Widget _buildDocumentsSection(bool isMobile) {
+    final isTa = Localizations.localeOf(context).languageCode == 'ta';
     return Container(
       padding: const EdgeInsets.all(24),
       decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(16), border: Border.all(color: Colors.grey.shade200)),
       child: Column(children: [
         _row(isMobile, [
           _fileUploadField(
-            AppLocalizations.of(context)?.passportPhotoLabel ?? 'Passport Photo',
+            '${AppLocalizations.of(context)?.passportPhotoLabel ?? 'Passport Photo'} *',
             _memberImage,
             (file) => setState(() {
               _memberImage = file;
               _removeMemberImage = false;
+              _photoError = false;
             }),
             isImageOnly: true,
+            hasError: _photoError && !_hasValidMemberPhoto,
+            errorText: isTa ? 'பாஸ்போர்ட் புகைப்படம் அவசியம்' : 'Passport Photo is required',
             onRemoved: () {
               setState(() {
                 _memberImage = null;
                 _removeMemberImage = true;
+                _photoError = true;
               });
             },
           ),
@@ -2699,6 +2759,8 @@ class _UpdateDetailsContentState extends State<UpdateDetailsContent> {
     dynamic file,
     ValueChanged<dynamic> onPicked, {
     bool isImageOnly = false,
+    bool hasError = false,
+    String? errorText,
     VoidCallback? onRemoved,
   }) {
     String fileName = AppLocalizations.of(context)?.chooseFile ?? 'Choose file...';
@@ -2757,13 +2819,13 @@ class _UpdateDetailsContentState extends State<UpdateDetailsContent> {
         decoration: BoxDecoration(
           color: Colors.grey.shade50,
           borderRadius: BorderRadius.circular(8),
-          border: Border.all(color: Colors.grey.shade300),
+          border: Border.all(color: hasError ? Colors.red.shade600 : Colors.grey.shade300),
         ),
         child: Row(
           children: [
             Expanded(
               child: InkWell(
-                onTap: () => _pickFile(onPicked, isImageOnly: isImageOnly),
+                onTap: () => _handleFileSelection(onPicked, isImageOnly: isImageOnly),
                 borderRadius: BorderRadius.circular(6),
                 child: Row(
                   children: [
@@ -2811,10 +2873,168 @@ class _UpdateDetailsContentState extends State<UpdateDetailsContent> {
           ],
         ),
       ),
+      if (hasError && errorText != null) ...[
+        const SizedBox(height: 6),
+        Padding(
+          padding: const EdgeInsets.only(left: 12),
+          child: Text(
+            errorText,
+            style: TextStyle(fontSize: 12, color: Colors.red.shade700),
+          ),
+        ),
+      ],
     ]);
   }
 
 
+
+  Future<void> _handleFileSelection(ValueChanged<dynamic> onPicked, {bool isImageOnly = false}) async {
+    if (isImageOnly) {
+      final isTamil = Localizations.localeOf(context).languageCode == 'ta';
+      await showDialog(
+        context: context,
+        barrierDismissible: true,
+        builder: (ctx) {
+          return Center(
+            child: Material(
+              color: Colors.transparent,
+              child: Container(
+                width: 380,
+                margin: const EdgeInsets.symmetric(horizontal: 20),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(20),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withOpacity(0.15),
+                      blurRadius: 20,
+                      offset: const Offset(0, 8),
+                    ),
+                  ],
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 20, horizontal: 20),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          const SizedBox(width: 24),
+                          Text(
+                            isTamil ? 'புகைப்படம் தேர்வு செய்க' : 'Select Photo Source',
+                            style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Color(0xFF33201C)),
+                          ),
+                          InkWell(
+                            onTap: () => Navigator.pop(ctx),
+                            borderRadius: BorderRadius.circular(16),
+                            child: const Padding(
+                              padding: EdgeInsets.all(4),
+                              child: Icon(Icons.close, size: 20, color: Colors.grey),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 18),
+                      ListTile(
+                        contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                        tileColor: Colors.grey.shade50,
+                        leading: Container(
+                          padding: const EdgeInsets.all(10),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFC49A3C).withOpacity(0.12),
+                            shape: BoxShape.circle,
+                          ),
+                          child: const Icon(Icons.camera_alt, color: Color(0xFFC49A3C)),
+                        ),
+                        title: Text(
+                          isTamil ? 'கேமரா (Camera)' : 'Camera',
+                          style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
+                        ),
+                        subtitle: Text(
+                          isTamil ? 'நேரடியாக படம் எடுக்க' : 'Take a photo directly',
+                          style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
+                        ),
+                        onTap: () async {
+                          Navigator.pop(ctx);
+                          if (kIsWeb) {
+                            final captured = await CameraCaptureDialog.show(context, title: isTamil ? 'புகைப்படம் எடுக்க' : 'Take Photo');
+                            if (captured != null) {
+                              onPicked(captured);
+                            }
+                          } else {
+                            _pickImageFromSource(img_picker.ImageSource.camera, onPicked);
+                          }
+                        },
+                      ),
+                      const SizedBox(height: 10),
+                      ListTile(
+                        contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                        tileColor: Colors.grey.shade50,
+                        leading: Container(
+                          padding: const EdgeInsets.all(10),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFF651F10).withOpacity(0.12),
+                            shape: BoxShape.circle,
+                          ),
+                          child: const Icon(Icons.photo_library, color: Color(0xFF651F10)),
+                        ),
+                        title: Text(
+                          isTamil ? 'கேலரி / கோப்புகள் (Gallery / Files)' : 'Gallery / Files',
+                          style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
+                        ),
+                        subtitle: Text(
+                          isTamil ? 'சேமிக்கப்பட்ட படத்தை தேர்வு செய்ய' : 'Choose existing photo',
+                          style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
+                        ),
+                        onTap: () {
+                          Navigator.pop(ctx);
+                          _pickFile(onPicked, isImageOnly: true);
+                        },
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          );
+        },
+      );
+    } else {
+      await _pickFile(onPicked, isImageOnly: false);
+    }
+  }
+
+  Future<void> _pickImageFromSource(img_picker.ImageSource source, ValueChanged<dynamic> onPicked) async {
+    try {
+      final picker = img_picker.ImagePicker();
+      final picked = await picker.pickImage(
+        source: source,
+        imageQuality: 85,
+        maxWidth: 1600,
+        maxHeight: 1600,
+      );
+      if (picked != null) {
+        final length = await picked.length();
+        if (length > 5 * 1024 * 1024) {
+          if (mounted) {
+            showStatusDialog(
+              context,
+              title: 'Validation Error',
+              message: 'File size exceeds the allowed limit of 5 MB.',
+              type: DialogType.error,
+            );
+          }
+          return;
+        }
+        onPicked(picked);
+      }
+    } catch (e) {
+      debugPrint('Error capturing photo from camera: $e');
+    }
+  }
 
   Future<void> _pickFile(ValueChanged<dynamic> onPicked, {bool isImageOnly = false}) async {
 
@@ -3402,6 +3622,8 @@ class _UpdateDetailsContentState extends State<UpdateDetailsContent> {
 
       else if (baseLabel == 'Full Address') translatedLabel = loc.fullAddressLabel ?? baseLabel;
 
+      else if (baseLabel == 'Passport Photo' || baseLabel == 'Passport size photo') translatedLabel = loc.passportPhotoLabel ?? baseLabel;
+
     }
 
 
@@ -3433,6 +3655,97 @@ class _UpdateDetailsContentState extends State<UpdateDetailsContent> {
   }
 
 
+
+  Widget _buildSystemRoleSection(bool isMobile) {
+    final isTa = Localizations.localeOf(context).languageCode == 'ta';
+    final bool isMgr = _targetSystemRole == 1 || _targetSystemRole == 4;
+    final bool isCoord = _targetSystemRole == 2;
+    final Color roleColor = isMgr
+        ? const Color(0xFF6A1B9A)
+        : (isCoord ? Colors.orange.shade800 : _darkBrown);
+    final String roleLabel = isMgr
+        ? (isTa ? 'மேலாளர் (MANAGER)' : 'MANAGER')
+        : (isCoord
+            ? (isTa ? 'ஒருங்கிணைப்பாளர் (COORDINATOR)' : 'COORDINATOR')
+            : (isTa ? 'உறுப்பினர் (MEMBER)' : 'MEMBER'));
+
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: Colors.grey.shade300),
+      ),
+      child: Row(
+        children: [
+          Container(
+            padding: const EdgeInsets.all(9),
+            decoration: BoxDecoration(
+              color: roleColor.withOpacity(0.1),
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: Icon(Icons.manage_accounts_outlined, color: roleColor, size: 22),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  isTa ? 'உறுப்பினர் பதவி (System Role)' : 'System Role',
+                  style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: _darkBrown),
+                ),
+                const SizedBox(height: 4),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+                  decoration: BoxDecoration(
+                    color: roleColor.withOpacity(0.1),
+                    borderRadius: BorderRadius.circular(20),
+                    border: Border.all(color: roleColor.withOpacity(0.35)),
+                  ),
+                  child: Text(
+                    roleLabel,
+                    style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: roleColor),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          OutlinedButton.icon(
+            style: OutlinedButton.styleFrom(
+              foregroundColor: const Color(0xFF6A1B9A),
+              side: const BorderSide(color: Color(0xFF6A1B9A)),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+            ),
+            onPressed: () async {
+              final fmid = (widget.userData['Familymembershipid'] ?? widget.userData['familymembershipid'] ?? 'N/A').toString();
+              final updatedRole = await UpdateMemberRoleDialog.show(
+                context,
+                targetMemberId: widget.userId,
+                familyId: fmid,
+                memberName: _nameCtrl.text.trim().isNotEmpty
+                    ? _nameCtrl.text.trim()
+                    : (widget.userData['Name']?.toString() ?? 'Member'),
+                mobile: _phoneCtrl.text.trim(),
+                currentRole: _targetSystemRole,
+                requesterId: widget.requesterId,
+                requesterRole: widget.userRole,
+              );
+              if (updatedRole != null && mounted) {
+                setState(() => _targetSystemRole = updatedRole);
+              }
+            },
+            icon: const Icon(Icons.swap_horiz_rounded, size: 18),
+            label: Text(
+              isTa ? 'பதவியை மாற்று' : 'Change Role',
+              style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 
   Widget _buildMembershipTypeSection(bool isMobile) {
 

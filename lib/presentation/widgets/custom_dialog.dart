@@ -247,6 +247,8 @@ Future<void> showStatusDialog(BuildContext context, {
       effectiveTitle = 'பதிவு நிராகரிக்கப்பட்டது';
     } else if (lowerTitle.contains('login failed')) {
       effectiveTitle = 'உள்நுழைவு தோல்வியடைந்தது';
+    } else if (lowerTitle.contains('account disabled') || lowerTitle.contains('disabled')) {
+      effectiveTitle = 'கணக்கு முடக்கப்பட்டுள்ளது';
     } else if (lowerTitle.contains('pending')) {
       effectiveTitle = 'கணக்கு சரிபார்ப்பு நிலுவையில் உள்ளது';
     } else if (lowerTitle == 'error') {
@@ -263,7 +265,10 @@ Future<void> showStatusDialog(BuildContext context, {
       effectiveTitle = 'இணைப்பு பிழை';
     }
 
-    if (lowerMsg.contains('rejected') || lowerMsg.contains('membership application')) {
+    if (lowerMsg.contains('account has been disabled')) {
+      effectiveActionUrl ??= 'https://kaadaikulam.org/contact';
+      effectiveActionUrlLabel = 'தொடர்பு கொள்ள: kaadaikulam.org/contact';
+    } else if (lowerMsg.contains('rejected') || lowerMsg.contains('membership application')) {
       String reason = '';
       if (message.contains('Reason:')) {
         final parts = message.split('Reason:');

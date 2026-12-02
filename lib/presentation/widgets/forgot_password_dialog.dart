@@ -70,13 +70,43 @@ class _ForgotPasswordDialogState extends State<ForgotPasswordDialog> {
           final isTa = isTamilLocale(context);
           final detailMsg = (data['detail'] ?? 'Failed to request OTP.').toString();
           final isRej = detailMsg.toLowerCase().contains('rejected');
+          final isDis = detailMsg.toLowerCase().contains('account has been disabled') || detailMsg.toLowerCase().contains('disabled');
           
           String title = isTa ? 'பிழை' : 'Error';
           String displayMsg = detailMsg;
           String? actionUrl;
           String? actionUrlLabel;
 
-          if (isRej) {
+          if (isDis) {
+            title = isTa ? 'கணக்கு முடக்கப்பட்டுள்ளது' : 'Account Disabled';
+            actionUrl = 'https://kaadaikulam.org/contact';
+            actionUrlLabel = isTa ? 'தொடர்பு கொள்ள: kaadaikulam.org/contact' : 'Contact: kaadaikulam.org/contact';
+
+            String reason = '';
+            String coordInfo = '';
+            for (final line in detailMsg.split('\n')) {
+              final trimmed = line.trim();
+              if (trimmed.startsWith('Reason:')) {
+                reason = trimmed.substring('Reason:'.length).trim();
+              } else if (trimmed.startsWith('Coordinator:')) {
+                coordInfo = trimmed.substring('Coordinator:'.length).trim();
+              }
+            }
+
+            if (isTa) {
+              final buf = StringBuffer('உங்கள் உறுப்பினர் கணக்கு முடக்கப்பட்டுள்ளது.');
+              if (reason.isNotEmpty) buf.write('\nகாரணம்: $reason');
+              buf.write('\n\nதொடர்பு விவரங்கள்:');
+              if (coordInfo.isNotEmpty) buf.write('\nஒருங்கிணைப்பாளர்: $coordInfo');
+              displayMsg = buf.toString();
+            } else {
+              final buf = StringBuffer('Your member account has been disabled.');
+              if (reason.isNotEmpty) buf.write('\nReason: $reason');
+              buf.write('\n\nContact Details:');
+              if (coordInfo.isNotEmpty) buf.write('\nCoordinator: $coordInfo');
+              displayMsg = buf.toString();
+            }
+          } else if (isRej) {
             title = isTa ? 'பதிவு நிராகரிக்கப்பட்டது' : 'Registration Rejected';
             actionUrl = 'https://kaadaikulam.org/contact';
             actionUrlLabel = isTa ? 'தொடர்பு கொள்ள: kaadaikulam.org/contact' : 'kaadaikulam.org/contact';

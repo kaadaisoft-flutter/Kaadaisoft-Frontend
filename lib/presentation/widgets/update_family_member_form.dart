@@ -6,11 +6,13 @@ import 'package:http/http.dart' as http;
 import 'dart:convert';
 import 'package:intl_phone_field/countries.dart';
 import 'package:file_picker/file_picker.dart' as fp_pkg;
+import 'package:image_picker/image_picker.dart' as img_picker;
 import 'package:cross_file/cross_file.dart';
 import 'custom_dropdown_search.dart';
 import 'package:intl_phone_field/intl_phone_field.dart';
 import 'custom_phone_field.dart';
 import 'custom_dialog.dart';
+import 'camera_capture_dialog.dart';
 import '../../utils/api_config.dart';
 import '../../services/geo_data_service.dart';
 import '../../l10n/app_localizations.dart';
@@ -109,6 +111,16 @@ class _UpdateFamilyMemberFormState extends State<UpdateFamilyMemberForm> {
   XFile? _communityCert;
   bool _removeMemberImage = false;
   bool _removeCommunityCert = false;
+  bool _photoError = false;
+
+  bool get _hasValidMemberPhoto {
+    if (_memberImage != null) return true;
+    if (_removeMemberImage) return false;
+    final existingUrl = widget.memberData['Memberimage'] ?? widget.memberData['member_image'] ?? widget.memberData['memberimage'] ?? widget.memberData['passport_photo'];
+    if (existingUrl == null) return false;
+    final s = existingUrl.toString().trim();
+    return s.isNotEmpty && s != 'null' && s != 'None' && s != 'No image';
+  }
 
   bool _isAgreed = false;
   bool _whatsappSameAsPhone = false;
@@ -1337,6 +1349,9 @@ class _UpdateFamilyMemberFormState extends State<UpdateFamilyMemberForm> {
       }
     }
 
+    final bool showPhotoError = type == 'member_image' && _photoError && !hasFile;
+    final bool isTa = Localizations.localeOf(context).languageCode == 'ta';
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -1344,60 +1359,167 @@ class _UpdateFamilyMemberFormState extends State<UpdateFamilyMemberForm> {
         const SizedBox(height: 8),
         Container(
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-          decoration: BoxDecoration(border: Border.all(color: borderColor), borderRadius: BorderRadius.circular(10), color: Colors.white),
+          decoration: BoxDecoration(
+            border: Border.all(color: showPhotoError ? Colors.red.shade600 : borderColor),
+            borderRadius: BorderRadius.circular(10),
+            color: Colors.white,
+          ),
           child: Row(
             children: [
               Expanded(
                 child: InkWell(
                   onTap: () async {
                     final bool isPassport = type == 'member_image';
-                    final allowedExtensions = isPassport ? ['jpg', 'jpeg', 'png', 'webp'] : ['jpg', 'jpeg', 'png', 'pdf'];
-                    final result = await fp_pkg.FilePicker.pickFiles(
-                      type: fp_pkg.FileType.custom,
-                      allowedExtensions: allowedExtensions,
-                      withData: kIsWeb,
-                    );
-                    if (result != null && result.files.isNotEmpty) {
-                      final pickedFile = result.files.single;
-                      final ext = (pickedFile.extension ?? pickedFile.name.split('.').last).toLowerCase();
-                      if (!allowedExtensions.contains(ext)) {
-                        if (mounted) {
-                          showStatusDialog(
-                            context,
-                            title: 'Validation Error',
-                            message: isPassport
-                                ? 'Only image files (JPG, JPEG, PNG, WEBP) are allowed for Passport Photo.'
-                                : 'Only JPG, JPEG, PNG, and PDF document formats are supported.',
-                            type: DialogType.error,
+                    if (isPassport) {
+                      final isTamil = Localizations.localeOf(context).languageCode == 'ta';
+                      await showDialog(
+                        context: context,
+                        barrierDismissible: true,
+                        builder: (ctx) {
+                          return Center(
+                            child: Material(
+                              color: Colors.transparent,
+                              child: Container(
+                                width: 380,
+                                margin: const EdgeInsets.symmetric(horizontal: 20),
+                                decoration: BoxDecoration(
+                                  color: Colors.white,
+                                  borderRadius: BorderRadius.circular(20),
+                                  boxShadow: [
+                                    BoxShadow(
+                                      color: Colors.black.withOpacity(0.15),
+                                      blurRadius: 20,
+                                      offset: const Offset(0, 8),
+                                    ),
+                                  ],
+                                ),
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(vertical: 20, horizontal: 20),
+                                  child: Column(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Row(
+                                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                        children: [
+                                          const SizedBox(width: 24),
+                                          Text(
+                                            isTamil ? 'புகைப்படம் தேர்வு செய்க' : 'Select Photo Source',
+                                            style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Color(0xFF33201C)),
+                                          ),
+                                          InkWell(
+                                            onTap: () => Navigator.pop(ctx),
+                                            borderRadius: BorderRadius.circular(16),
+                                            child: const Padding(
+                                              padding: EdgeInsets.all(4),
+                                              child: Icon(Icons.close, size: 20, color: Colors.grey),
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                      const SizedBox(height: 18),
+                                      ListTile(
+                                        contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                                        tileColor: Colors.grey.shade50,
+                                        leading: Container(
+                                          padding: const EdgeInsets.all(10),
+                                          decoration: BoxDecoration(
+                                            color: const Color(0xFFC49A3C).withOpacity(0.12),
+                                            shape: BoxShape.circle,
+                                          ),
+                                          child: const Icon(Icons.camera_alt, color: Color(0xFFC49A3C)),
+                                        ),
+                                        title: Text(
+                                          isTamil ? 'கேமரா (Camera)' : 'Camera',
+                                          style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
+                                        ),
+                                        subtitle: Text(
+                                          isTamil ? 'நேரடியாக படம் எடுக்க' : 'Take a photo directly',
+                                          style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
+                                        ),
+                                        onTap: () async {
+                                          Navigator.pop(ctx);
+                                          if (kIsWeb) {
+                                            final captured = await CameraCaptureDialog.show(context, title: isTamil ? 'புகைப்படம் எடுக்க' : 'Take Photo');
+                                            if (captured != null) {
+                                              setState(() {
+                                                _markChanged();
+                                                _memberImage = captured;
+                                                _removeMemberImage = false;
+                                                _photoError = false;
+                                              });
+                                            }
+                                          } else {
+                                            try {
+                                              final picker = img_picker.ImagePicker();
+                                              final picked = await picker.pickImage(
+                                                source: img_picker.ImageSource.camera,
+                                                imageQuality: 85,
+                                                maxWidth: 1600,
+                                                maxHeight: 1600,
+                                              );
+                                              if (picked != null) {
+                                                final length = await picked.length();
+                                                if (length > 5 * 1024 * 1024) {
+                                                  if (mounted) {
+                                                    showStatusDialog(
+                                                      context,
+                                                      title: 'Validation Error',
+                                                      message: 'File size exceeds the allowed limit of 5 MB.',
+                                                      type: DialogType.error,
+                                                    );
+                                                  }
+                                                  return;
+                                                }
+                                                setState(() {
+                                                  _markChanged();
+                                                  _memberImage = picked;
+                                                  _removeMemberImage = false;
+                                                  _photoError = false;
+                                                });
+                                              }
+                                            } catch (e) {
+                                              debugPrint('Error capturing photo from camera: $e');
+                                            }
+                                          }
+                                        },
+                                      ),
+                                      const SizedBox(height: 10),
+                                      ListTile(
+                                        contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                                        tileColor: Colors.grey.shade50,
+                                        leading: Container(
+                                          padding: const EdgeInsets.all(10),
+                                          decoration: BoxDecoration(
+                                            color: const Color(0xFF651F10).withOpacity(0.12),
+                                            shape: BoxShape.circle,
+                                          ),
+                                          child: const Icon(Icons.photo_library, color: Color(0xFF651F10)),
+                                        ),
+                                        title: Text(
+                                          isTamil ? 'கேலரி / கோப்புகள் (Gallery / Files)' : 'Gallery / Files',
+                                          style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
+                                        ),
+                                        subtitle: Text(
+                                          isTamil ? 'சேமிக்கப்பட்ட படத்தை தேர்வு செய்ய' : 'Choose existing photo',
+                                          style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
+                                        ),
+                                        onTap: () {
+                                          Navigator.pop(ctx);
+                                          _pickViaFilePicker(type);
+                                        },
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ),
                           );
-                        }
-                        return;
-                      }
-                      if (pickedFile.size > 5 * 1024 * 1024) {
-                        if (mounted) {
-                          showStatusDialog(
-                            context,
-                            title: 'Validation Error',
-                            message: 'File size exceeds the allowed limit of 5 MB.',
-                            type: DialogType.error,
-                          );
-                        }
-                        return;
-                      }
-                      setState(() {
-                        _markChanged();
-                        final xfile = kIsWeb 
-                            ? (pickedFile.path != null ? XFile(pickedFile.path!, name: pickedFile.name) : XFile.fromData(pickedFile.bytes!, name: pickedFile.name)) 
-                            : XFile(pickedFile.path!, name: pickedFile.name);
-                        if (type == 'member_image') {
-                          _memberImage = xfile;
-                          _removeMemberImage = false;
-                        }
-                        if (type == 'community_cert') {
-                          _communityCert = xfile;
-                          _removeCommunityCert = false;
-                        }
-                      });
+                        },
+                      );
+                    } else {
+                      _pickViaFilePicker(type);
                     }
                   },
                   borderRadius: BorderRadius.circular(6),
@@ -1428,6 +1550,7 @@ class _UpdateFamilyMemberFormState extends State<UpdateFamilyMemberForm> {
                         if (type == 'member_image') {
                           _memberImage = null;
                           _removeMemberImage = true;
+                          _photoError = true;
                         } else {
                           _communityCert = null;
                           _removeCommunityCert = true;
@@ -1449,8 +1572,71 @@ class _UpdateFamilyMemberFormState extends State<UpdateFamilyMemberForm> {
             ],
           ),
         ),
+        if (showPhotoError) ...[
+          const SizedBox(height: 6),
+          Padding(
+            padding: const EdgeInsets.only(left: 12),
+            child: Text(
+              isTa ? 'பாஸ்போர்ட் புகைப்படம் அவசியம்' : 'Passport Photo is required',
+              style: TextStyle(fontSize: 12, color: Colors.red.shade700),
+            ),
+          ),
+        ],
       ],
     );
+  }
+
+  Future<void> _pickViaFilePicker(String type) async {
+    final bool isPassport = type == 'member_image';
+    final allowedExtensions = isPassport ? ['jpg', 'jpeg', 'png', 'webp'] : ['jpg', 'jpeg', 'png', 'pdf'];
+    final result = await fp_pkg.FilePicker.pickFiles(
+      type: fp_pkg.FileType.custom,
+      allowedExtensions: allowedExtensions,
+      withData: kIsWeb,
+    );
+    if (result != null && result.files.isNotEmpty) {
+      final pickedFile = result.files.single;
+      final ext = (pickedFile.extension ?? pickedFile.name.split('.').last).toLowerCase();
+      if (!allowedExtensions.contains(ext)) {
+        if (mounted) {
+          showStatusDialog(
+            context,
+            title: 'Validation Error',
+            message: isPassport
+                ? 'Only image files (JPG, JPEG, PNG, WEBP) are allowed for Passport Photo.'
+                : 'Only JPG, JPEG, PNG, and PDF document formats are supported.',
+            type: DialogType.error,
+          );
+        }
+        return;
+      }
+      if (pickedFile.size > 5 * 1024 * 1024) {
+        if (mounted) {
+          showStatusDialog(
+            context,
+            title: 'Validation Error',
+            message: 'File size exceeds the allowed limit of 5 MB.',
+            type: DialogType.error,
+          );
+        }
+        return;
+      }
+      setState(() {
+        _markChanged();
+        final xfile = kIsWeb 
+            ? (pickedFile.path != null ? XFile(pickedFile.path!, name: pickedFile.name) : XFile.fromData(pickedFile.bytes!, name: pickedFile.name)) 
+            : XFile(pickedFile.path!, name: pickedFile.name);
+        if (type == 'member_image') {
+          _memberImage = xfile;
+          _removeMemberImage = false;
+          _photoError = false;
+        }
+        if (type == 'community_cert') {
+          _communityCert = xfile;
+          _removeCommunityCert = false;
+        }
+      });
+    }
   }
 
   Widget _buildAgreement() {
@@ -1474,7 +1660,24 @@ class _UpdateFamilyMemberFormState extends State<UpdateFamilyMemberForm> {
   }
 
   Future<void> _submit() async {
-    if (!_formKey.currentState!.validate() || _phoneExists) return;
+    final isFormValid = _formKey.currentState!.validate();
+    final hasPhoto = _hasValidMemberPhoto;
+    if (!hasPhoto) {
+      setState(() => _photoError = true);
+    }
+    if (!isFormValid || _phoneExists) return;
+    if (!hasPhoto) {
+      final isTa = Localizations.localeOf(context).languageCode == 'ta';
+      showStatusDialog(
+        context,
+        title: isTa ? 'புகைப்படம் அவசியம்' : 'Missing Documents',
+        message: isTa
+            ? 'தயவுசெய்து பாஸ்போர்ட் புகைப்படத்தை பதிவேற்றவும்.'
+            : 'Passport Photo is mandatory. Please upload a photo.',
+        type: DialogType.warning,
+      );
+      return;
+    }
     if ((_selectedRelationship == 'Son' || _selectedRelationship == 'Daughter') && _dobController.text.isNotEmpty) {
       try {
         DateTime? dob;

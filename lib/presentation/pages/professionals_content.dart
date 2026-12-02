@@ -38,7 +38,7 @@ class _ProfessionalsContentState extends State<ProfessionalsContent> {
   List<dynamic> _professionals = [];
   final TextEditingController _searchController = TextEditingController();
 
-  bool get _canManage => widget.userRole == 1 || widget.userRole == 2;
+  bool get _canManage => widget.userRole == 1 || widget.userRole == 4 || widget.userRole == 2;
 
   @override
   void initState() {
