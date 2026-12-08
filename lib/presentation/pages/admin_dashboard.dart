@@ -307,8 +307,19 @@ class _AdminDashboardState extends State<AdminDashboard> with SingleTickerProvid
       }
 
       // If user typed a search query that isn't a module name:
-      // If already on Members page, route query directly to member search!
-      if (_activeItem == 'Members') {
+      // If already on a searchable page, route query directly to the active page's search!
+      const searchablePages = {
+        'Members',
+        'Doctors',
+        'Lawyers',
+        'Doctors & Lawyers',
+        'Coordinators',
+        'Events',
+        'Payments',
+        'Reports',
+        'Update Requests',
+      };
+      if (searchablePages.contains(_activeItem)) {
         setState(() {});
         return;
       }

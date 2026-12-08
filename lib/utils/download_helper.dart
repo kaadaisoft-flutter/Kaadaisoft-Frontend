@@ -5,3 +5,18 @@ import 'download_helper_stub.dart'
 void downloadBytes(Uint8List bytes, String filename) {
   helper.downloadBytes(bytes, filename);
 }
+
+void downloadFileBytes(
+  Uint8List bytes,
+  String filename, {
+  String mimeType = 'application/octet-stream',
+}) {
+  helper.downloadFileBytes(bytes, filename, mimeType: mimeType);
+}
+
+void openFileBytesInNewTab(
+  Uint8List bytes, {
+  String mimeType = 'application/octet-stream',
+}) {
+  helper.openFileBytesInNewTab(bytes, mimeType: mimeType);
+}

@@ -3291,22 +3291,41 @@ class _UpdateDetailsContentState extends State<UpdateDetailsContent> {
             if (val.trim().isNotEmpty && val.trim().length < 3) return 'Name must be at least 3 characters';
 
             if (val.trim().isNotEmpty && !RegExp(r'^[a-zA-Z\s\.]+$').hasMatch(val.trim())) return 'Only letters, spaces, and dots allowed';
+            if (val.trim().isNotEmpty && !RegExp(r'[a-zA-Z]').hasMatch(val.trim())) return 'Name must contain at least one letter';
 
           }
 
           if ((label.contains('Thottam') || label.contains('Valuvu')) && val.trim().isNotEmpty) {
 
             if (!RegExp(r'^[a-zA-Z\s\.]+$').hasMatch(val.trim())) return 'Only letters, spaces, and dots allowed';
+            if (!RegExp(r'[a-zA-Z]').hasMatch(val.trim())) return 'Must contain at least one letter';
 
           }
 
-          if (label.contains('Street Name') && val.trim().isNotEmpty) {
+          if ((label.contains('Street Name') || label.contains('Full Address')) && val.trim().isNotEmpty) {
 
             if (val.trim().length < 4) return 'Address is too short';
 
+            if (RegExp(r'^[^a-zA-Z0-9]+$').hasMatch(val.trim())) return 'Please enter a valid address';
+
             if (!RegExp(r'[a-zA-Z]').hasMatch(val.trim())) return 'Must contain at least one letter';
 
-            if (RegExp(r'^[^a-zA-Z0-9]+$').hasMatch(val.trim())) return 'Please enter a valid address';
+          }
+
+          if ((label.toLowerCase().contains('pin code') || label.toLowerCase().contains('zip')) && val.isNotEmpty) {
+
+            if (!RegExp(r'^[0-9]+$').hasMatch(val)) return 'Only numbers allowed';
+
+            if (label.toLowerCase().contains('pin code') && val.length != 6) return 'Pin Code must be 6 digits';
+
+            if (int.tryParse(val) == 0) return 'Invalid PIN code';
+
+            final bool isTamilNaduPin = identical(ctrl, _pincodeCtrl) ||
+                (identical(ctrl, _curPincodeCtrl) && _curAddressType == 'TamilNadu');
+
+            if (isTamilNaduPin && !val.startsWith('6')) {
+              return 'Tamil Nadu PIN code must start with 6';
+            }
 
           }
 

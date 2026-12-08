@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/services.dart' show rootBundle, FilteringTextInputFormatter;
@@ -15,6 +16,7 @@ import 'custom_dialog.dart';
 import 'camera_capture_dialog.dart';
 import 'custom_phone_field.dart';
 import '../../utils/api_config.dart';
+import '../../utils/download_helper.dart';
 import '../../services/geo_data_service.dart';
 import '../../l10n/app_localizations.dart';
 
@@ -174,6 +176,8 @@ class _RegistrationFormState extends State<RegistrationForm> {
   final GeoDataService _geoService = GeoDataService();
   
   final GlobalKey<FormFieldState> _phoneFieldKey = GlobalKey<FormFieldState>();
+  final GlobalKey<FormFieldState> _whatsappFieldKey = GlobalKey<FormFieldState>();
+  final GlobalKey<FormFieldState> _emailFieldKey = GlobalKey<FormFieldState>();
 
   bool _isLoadingGeoData = false;
   
@@ -182,6 +186,121 @@ class _RegistrationFormState extends State<RegistrationForm> {
   bool _isLoadingPanchayats = false;
   bool _isLoadingVillages = false;
   bool _phoneExists = false;
+  bool _whatsappExists = false;
+  bool _emailExists = false;
+  bool _currSameAsNative = false;
+
+  String? _validateOtherStatePin(String pin, String? state, String? city) {
+    final p = pin.trim();
+    if (!RegExp(r'^[0-9]+$').hasMatch(p)) return 'Only numbers allowed';
+    if (p.length != 6) return 'Pin Code must be 6 digits';
+    if (RegExp(r'^(\d)\1{5}$').hasMatch(p)) return 'Invalid PIN code';
+
+    final s = (state ?? '').trim().toLowerCase();
+    final c = (city ?? '').trim().toLowerCase();
+    if (s.isEmpty) return null;
+
+    const Map<String, List<String>> statePrefixes = {
+      'andaman and nicobar': ['744'],
+      'andhra pradesh': ['51', '52', '53'],
+      'arunachal pradesh': ['790', '791', '792'],
+      'assam': ['78'],
+      'bihar': ['80', '81', '82', '83', '84', '85'],
+      'chandigarh': ['160'],
+      'chhattisgarh': ['49'],
+      'dadra and nagar haveli': ['396'],
+      'daman and diu': ['396'],
+      'delhi': ['11'],
+      'goa': ['403'],
+      'gujarat': ['36', '37', '38', '39'],
+      'haryana': ['12', '13'],
+      'himachal pradesh': ['17'],
+      'jammu and kashmir': ['18', '19'],
+      'jharkhand': ['81', '82', '83'],
+      'karnataka': ['56', '57', '58', '59'],
+      'kerala': ['67', '68', '69'],
+      'ladakh': ['194'],
+      'lakshadweep': ['682'],
+      'madhya pradesh': ['45', '46', '47', '48'],
+      'maharashtra': ['40', '41', '42', '43', '44'],
+      'manipur': ['795'],
+      'meghalaya': ['793', '794'],
+      'mizoram': ['796'],
+      'nagaland': ['797', '798'],
+      'odisha': ['75', '76', '77'],
+      'puducherry': ['605', '609', '673', '533'],
+      'punjab': ['14', '15', '16'],
+      'rajasthan': ['30', '31', '32', '33', '34'],
+      'sikkim': ['737'],
+      'tamil nadu': ['60', '61', '62', '63', '64'],
+      'telangana': ['50'],
+      'tripura': ['799'],
+      'uttar pradesh': ['20', '21', '22', '23', '24', '25', '26', '27', '28'],
+      'uttarakhand': ['24', '26'],
+      'west bengal': ['70', '71', '72', '73', '74'],
+    };
+
+    List<String>? matchedPrefixes;
+    for (final entry in statePrefixes.entries) {
+      if (s.contains(entry.key)) {
+        matchedPrefixes = entry.value;
+        break;
+      }
+    }
+    if (matchedPrefixes != null && !matchedPrefixes.any((pre) => p.startsWith(pre))) {
+      return 'Invalid PIN code for ${state!.trim()}';
+    }
+    if ((c == 'bengaluru' || c == 'bangalore') && !p.startsWith('560')) {
+      return 'Bengaluru PIN code must start with 560';
+    }
+    return null;
+  }
+
+  String? _validateNriPostalCode(String zip, String? country, String? state, String? city) {
+    final z = zip.trim();
+    if (z.isEmpty) return null;
+    if (RegExp(r'^(\d)\1{3,}$').hasMatch(z)) return 'Invalid postal / PIN code';
+
+    final c = (country ?? '').trim().toLowerCase();
+    if (c == 'india') {
+      return _validateOtherStatePin(z, state, city);
+    }
+    if (c == 'united states' || c == 'usa') {
+      if (!RegExp(r'^\d{5}(-\d{4})?$').hasMatch(z)) return 'Enter a valid 5-digit US ZIP code';
+    } else if (c == 'singapore' || c == 'china' || c == 'russia' || c == 'romania' || c == 'colombia') {
+      if (!RegExp(r'^\d{6}$').hasMatch(z)) return 'Enter a valid 6-digit postal code';
+    } else if (c == 'japan') {
+      if (!RegExp(r'^\d{3}-?\d{4}$').hasMatch(z)) return 'Enter a valid 7-digit Japanese postal code';
+    } else if (c == 'australia' || c == 'new zealand' || c == 'switzerland' || c == 'austria' || c == 'belgium' || c == 'denmark' || c == 'norway' || c == 'south africa') {
+      if (!RegExp(r'^\d{4}$').hasMatch(z)) return 'Enter a valid 4-digit postal code';
+    } else if (c == 'canada') {
+      if (!RegExp(r'^[A-Za-z]\d[A-Za-z][ -]?\d[A-Za-z]\d$').hasMatch(z)) return 'Enter a valid Canadian postal code';
+    } else if (c == 'united kingdom' || c == 'uk') {
+      if (!RegExp(r'^[A-Za-z]{1,2}\d[A-Za-z\d]?\s?\d[A-Za-z]{2}$').hasMatch(z)) return 'Enter a valid UK postcode';
+    } else if (c == 'malaysia' || c == 'germany' || c == 'france' || c == 'italy' || c == 'spain' || c == 'sri lanka' || c == 'thailand' || c == 'indonesia' || c == 'south korea' || c == 'saudi arabia' || c == 'uae' || c == 'united arab emirates') {
+      if (!RegExp(r'^\d{5}$').hasMatch(z)) return 'Enter a valid 5-digit postal code';
+    } else if (RegExp(r'^\d+$').hasMatch(z) && (z.length < 4 || z.length > 6)) {
+      return 'Postal code must be 4 to 6 digits';
+    } else if (!RegExp(r'^[A-Za-z0-9\s\-]{3,10}$').hasMatch(z)) {
+      return 'Enter a valid postal code';
+    }
+    return null;
+  }
+
+  bool get _isNativeAddressComplete {
+    final hasDist = _selectedDistrict != null && _selectedDistrict!.isNotEmpty &&
+        (_selectedDistrict != 'Others' || _manualDistrictController.text.trim().isNotEmpty);
+    final hasTaluk = _selectedTaluk != null && _selectedTaluk!.isNotEmpty &&
+        (_selectedTaluk != 'Others' || _manualTalukController.text.trim().isNotEmpty);
+    final hasPanch = _selectedPanchayat != null && _selectedPanchayat!.isNotEmpty &&
+        (_selectedPanchayat != 'Others' || _manualPanchayatController.text.trim().isNotEmpty);
+    final hasVill = _selectedVillage != null && _selectedVillage!.isNotEmpty &&
+        (_selectedVillage != 'Others' || _manualVillageController.text.trim().isNotEmpty);
+    final hasStreet = _streetController.text.trim().length >= 4;
+    final pin = _pinCodeController.text.trim();
+    final hasPin = pin.length == 6 && pin.startsWith('6');
+    return hasDist && hasTaluk && hasPanch && hasVill && hasStreet && hasPin;
+  }
   bool _showMandatoryErrors = false;
 
   static const List<String> _educations = [
@@ -230,29 +349,104 @@ class _RegistrationFormState extends State<RegistrationForm> {
     
     // Add listeners for existence check
     _phoneController.addListener(() {
+      if (_whatsappSameAsPhone && _whatsappController.text != _phoneController.text) {
+        _whatsappController.text = _phoneController.text;
+        _whatsappCountryCode = _phoneCountryCode;
+        _whatsappCountryDialCode = _phoneCountryDialCode;
+      }
       if (_phoneController.text.length == 10) {
         _checkExistence(phone: _phoneController.text);
       } else {
-        if (_phoneExists) setState(() => _phoneExists = false);
+        if (_phoneExists) {
+          setState(() {
+            _phoneExists = false;
+            if (_whatsappSameAsPhone) _whatsappExists = false;
+          });
+          _phoneFieldKey.currentState?.validate();
+          if (_whatsappSameAsPhone) _whatsappFieldKey.currentState?.validate();
+        }
       }
     });
+
+    _whatsappController.addListener(() {
+      if (_whatsappController.text.length == 10) {
+        _checkExistence(whatsapp: _whatsappController.text);
+      } else {
+        if (_whatsappExists) {
+          setState(() => _whatsappExists = false);
+          _whatsappFieldKey.currentState?.validate();
+        }
+      }
+    });
+
+    _emailController.addListener(() {
+      final emailText = _emailController.text.trim();
+      if (RegExp(r'^[\w-\.]+@([\w-]+\.)+[\w-]{2,4}$').hasMatch(emailText)) {
+        _checkExistence(email: emailText);
+      } else {
+        if (_emailExists) {
+          setState(() => _emailExists = false);
+          _emailFieldKey.currentState?.validate();
+        }
+      }
+    });
+
+    void onNativeAddressChanged() {
+      if (!mounted) return;
+      if (_currSameAsNative) {
+        if (_isNativeAddressComplete) {
+          _copyNativeToCurrent();
+        } else {
+          setState(() => _currSameAsNative = false);
+        }
+      } else {
+        setState(() {});
+      }
+    }
+
+    _streetController.addListener(onNativeAddressChanged);
+    _pinCodeController.addListener(onNativeAddressChanged);
+    _manualDistrictController.addListener(onNativeAddressChanged);
+    _manualTalukController.addListener(onNativeAddressChanged);
+    _manualPanchayatController.addListener(onNativeAddressChanged);
+    _manualVillageController.addListener(onNativeAddressChanged);
   }
 
-  Future<void> _checkExistence({String? phone}) async {
+  Future<void> _checkExistence({String? phone, String? whatsapp, String? email}) async {
     try {
+      final Map<String, dynamic> payload = {};
+      if (phone != null && phone.isNotEmpty) payload['phone'] = phone;
+      if (whatsapp != null && whatsapp.isNotEmpty) payload['phone'] = whatsapp;
+      if (email != null && email.isNotEmpty) payload['email'] = email;
+      if (payload.isEmpty) return;
+
       final response = await http.post(
         Uri.parse(ApiConfig.checkExistence),
         headers: {'Content-Type': 'application/json'},
-        body: jsonEncode({'phone': phone}),
+        body: jsonEncode(payload),
       );
 
       if (response.statusCode == 200) {
         final data = jsonDecode(response.body);
         debugPrint('Existence check result: $data');
+        if (!mounted) return;
         setState(() {
+          final exists = data['phone_exists'] ?? false;
           if (phone != null) {
-            _phoneExists = data['phone_exists'] ?? false;
+            _phoneExists = exists;
             _phoneFieldKey.currentState?.validate();
+            if (_whatsappSameAsPhone && _whatsappController.text == phone) {
+              _whatsappExists = exists;
+              _whatsappFieldKey.currentState?.validate();
+            }
+          }
+          if (whatsapp != null) {
+            _whatsappExists = exists;
+            _whatsappFieldKey.currentState?.validate();
+          }
+          if (email != null) {
+            _emailExists = data['email_exists'] ?? false;
+            _emailFieldKey.currentState?.validate();
           }
         });
       } else {
@@ -538,26 +732,39 @@ class _RegistrationFormState extends State<RegistrationForm> {
 
     if (!isFormValid) {
       String? firstErrorField;
-      if (_nameController.text.isEmpty) firstErrorField = 'Name';
-      else if (_phoneController.text.length != 10) firstErrorField = 'Phone Number';
+      if (_nameController.text.trim().isEmpty ||
+          _nameController.text != _nameController.text.trim() ||
+          _nameController.text.trim().length < 3 ||
+          !RegExp(r'^[a-zA-Z\s\.]+$').hasMatch(_nameController.text.trim()) ||
+          !RegExp(r'[a-zA-Z]').hasMatch(_nameController.text.trim())) {
+        firstErrorField = 'Name';
+      }
+      else if (_phoneController.text.length != 10 || _phoneExists) firstErrorField = 'Phone Number';
       else if (_dobController.text.isEmpty || _isUnderage(_dobController.text)) firstErrorField = 'Date Of Birth';
       else if (_selectedGender == null) firstErrorField = 'Gender';
       else if (_selectedBloodGroup == null) firstErrorField = 'Blood Group';
-      else if (_emailController.text.isNotEmpty && !RegExp(r'^[\w-\.]+@([\w-]+\.)+[\w-]{2,4}$').hasMatch(_emailController.text)) firstErrorField = 'Email';
-      else if (_whatsappController.text.length != 10) firstErrorField = 'WhatsApp Number';
+      else if (_emailController.text.isNotEmpty &&
+          (_emailController.text.trim().isEmpty ||
+              _emailController.text != _emailController.text.trim() ||
+              RegExp(r'[A-Z]').hasMatch(_emailController.text.trim()) ||
+              !RegExp(r'^[\w-\.]+@([\w-]+\.)+[\w-]{2,4}$').hasMatch(_emailController.text.trim()) ||
+              _emailExists)) firstErrorField = 'Email';
+      else if (_whatsappController.text.length != 10 || _whatsappExists) firstErrorField = 'WhatsApp Number';
       else if (_selectedMarried == null) firstErrorField = 'Married';
-      else if (_selectedEducation == 'Others' && (_educationController.text.isEmpty || !RegExp(r'[a-zA-Z]').hasMatch(_educationController.text.trim()))) firstErrorField = 'Education';
-      else if (_selectedProfession == 'Others' && (_professionController.text.isEmpty || !RegExp(r'[a-zA-Z]').hasMatch(_professionController.text.trim()))) firstErrorField = 'Profession';
-      else if (_selectedDistrict == 'Others' && (_manualDistrictController.text.isEmpty || !RegExp(r'[a-zA-Z]').hasMatch(_manualDistrictController.text.trim()))) firstErrorField = 'District';
+      else if (_valuvuController.text.isNotEmpty && (_valuvuController.text.trim().isEmpty || _valuvuController.text != _valuvuController.text.trim() || _valuvuController.text.trim().length < 2 || !RegExp(r'^[a-zA-Z\s\.]+$').hasMatch(_valuvuController.text.trim()) || !RegExp(r'[a-zA-Z]').hasMatch(_valuvuController.text.trim()))) firstErrorField = 'Valuvu';
+      else if (_thottamController.text.isNotEmpty && (_thottamController.text.trim().isEmpty || _thottamController.text != _thottamController.text.trim() || _thottamController.text.trim().length < 2 || !RegExp(r'^[a-zA-Z\s\.]+$').hasMatch(_thottamController.text.trim()) || !RegExp(r'[a-zA-Z]').hasMatch(_thottamController.text.trim()))) firstErrorField = 'Thottam';
+      else if (_selectedEducation == 'Others' && (_educationController.text.trim().isEmpty || _educationController.text != _educationController.text.trim() || _educationController.text.trim().length < 2 || !RegExp(r'[a-zA-Z]').hasMatch(_educationController.text.trim()))) firstErrorField = 'Education';
+      else if (_selectedProfession == 'Others' && (_professionController.text.trim().isEmpty || _professionController.text != _professionController.text.trim() || _professionController.text.trim().length < 2 || !RegExp(r'[a-zA-Z]').hasMatch(_professionController.text.trim()))) firstErrorField = 'Profession';
+      else if (_selectedDistrict == 'Others' && (_manualDistrictController.text.trim().isEmpty || _manualDistrictController.text != _manualDistrictController.text.trim() || _manualDistrictController.text.trim().length < 2 || !RegExp(r'[a-zA-Z]').hasMatch(_manualDistrictController.text.trim()))) firstErrorField = 'District';
       else if (_selectedDistrict == null) firstErrorField = 'District';
-      else if (_selectedTaluk == 'Others' && (_manualTalukController.text.isEmpty || !RegExp(r'[a-zA-Z]').hasMatch(_manualTalukController.text.trim()))) firstErrorField = 'Taluk';
+      else if (_selectedTaluk == 'Others' && (_manualTalukController.text.trim().isEmpty || _manualTalukController.text != _manualTalukController.text.trim() || _manualTalukController.text.trim().length < 2 || !RegExp(r'[a-zA-Z]').hasMatch(_manualTalukController.text.trim()))) firstErrorField = 'Taluk';
       else if (_selectedTaluk == null) firstErrorField = 'Taluk';
-      else if (_selectedPanchayat == 'Others' && (_manualPanchayatController.text.isEmpty || !RegExp(r'[a-zA-Z]').hasMatch(_manualPanchayatController.text.trim()))) firstErrorField = 'Panchayat';
+      else if (_selectedPanchayat == 'Others' && (_manualPanchayatController.text.trim().isEmpty || _manualPanchayatController.text != _manualPanchayatController.text.trim() || _manualPanchayatController.text.trim().length < 2 || !RegExp(r'[a-zA-Z]').hasMatch(_manualPanchayatController.text.trim()))) firstErrorField = 'Panchayat';
       else if (_selectedPanchayat == null) firstErrorField = 'Panchayat';
-      else if (_selectedVillage == 'Others' && (_manualVillageController.text.isEmpty || !RegExp(r'[a-zA-Z]').hasMatch(_manualVillageController.text.trim()))) firstErrorField = 'Village Name';
+      else if (_selectedVillage == 'Others' && (_manualVillageController.text.trim().isEmpty || _manualVillageController.text != _manualVillageController.text.trim() || _manualVillageController.text.trim().length < 2 || !RegExp(r'[a-zA-Z]').hasMatch(_manualVillageController.text.trim()))) firstErrorField = 'Village Name';
       else if (_selectedVillage == null) firstErrorField = 'Village Name';
-      else if (_streetController.text.isEmpty) firstErrorField = 'Street Name';
-      else if (_pinCodeController.text.length != 6) firstErrorField = 'Pin Code';
+      else if (_streetController.text.trim().isEmpty || _streetController.text != _streetController.text.trim()) firstErrorField = 'Street Name';
+      else if (_pinCodeController.text.length != 6 || !_pinCodeController.text.startsWith('6')) firstErrorField = 'Pin Code';
       
       // Current Address Validation
       if (firstErrorField == null) {
@@ -568,19 +775,19 @@ class _RegistrationFormState extends State<RegistrationForm> {
           else if (_selectedCurrTaluk == null) firstErrorField = 'Curr Taluk';
           else if (_selectedCurrPanchayat == null) firstErrorField = 'Curr Panchayat';
           else if (_selectedCurrVillage == null) firstErrorField = 'Curr Village';
-          else if (_currStreetController.text.isEmpty) firstErrorField = 'Curr Street';
-          else if (_currPinCodeController.text.length != 6) firstErrorField = 'Curr Pin';
+          else if (_currStreetController.text.trim().isEmpty || _currStreetController.text != _currStreetController.text.trim()) firstErrorField = 'Curr Street';
+          else if (_currPinCodeController.text.length != 6 || !_currPinCodeController.text.startsWith('6')) firstErrorField = 'Curr Pin';
         } else if (_selectedCurrentAddressType == 'Other State') {
           if (_selectedCurrState == null) firstErrorField = 'Curr State';
           else if (_selectedCurrCity == null) firstErrorField = 'Curr City';
-          else if (_currZipController.text.isEmpty) firstErrorField = 'Curr Zip';
-          else if (_currFullAddressController.text.isEmpty) firstErrorField = 'Curr Full Address';
+          else if (_currZipController.text.isEmpty || _validateOtherStatePin(_currZipController.text, _selectedCurrState, _selectedCurrCity) != null) firstErrorField = 'Curr Zip';
+          else if (_currFullAddressController.text.trim().length < 4 || _currFullAddressController.text != _currFullAddressController.text.trim() || !RegExp(r'[a-zA-Z]').hasMatch(_currFullAddressController.text.trim())) firstErrorField = 'Curr Full Address';
         } else if (_selectedCurrentAddressType == 'NRI') {
           if (_selectedCountry == null) firstErrorField = 'Curr Country';
           else if (_selectedCurrState == null) firstErrorField = 'Curr State';
           else if (_selectedCurrCity == null) firstErrorField = 'Curr City';
-          else if (_currZipController.text.isEmpty) firstErrorField = 'Curr Zip';
-          else if (_currFullAddressController.text.isEmpty) firstErrorField = 'Curr Full Address';
+          else if (_currZipController.text.isEmpty || _validateNriPostalCode(_currZipController.text, _selectedCountry, _selectedCurrState, _selectedCurrCity) != null) firstErrorField = 'Curr Zip';
+          else if (_currFullAddressController.text.trim().length < 4 || _currFullAddressController.text != _currFullAddressController.text.trim() || !RegExp(r'[a-zA-Z]').hasMatch(_currFullAddressController.text.trim())) firstErrorField = 'Curr Full Address';
         }
       }
 
@@ -707,15 +914,15 @@ class _RegistrationFormState extends State<RegistrationForm> {
       request.fields['dob'] = _dobController.text.contains('-') ? _dobController.text.split('-').reversed.join('-') : _dobController.text;
       request.fields['gender'] = _selectedGender ?? '';
       request.fields['blood_group'] = _selectedBloodGroup ?? '';
-      request.fields['email'] = _emailController.text;
+      request.fields['email'] = _emailController.text.trim();
       request.fields['whatsapp'] = _whatsappController.text;
       request.fields['mobile_country_code'] = _phoneCountryDialCode;
       request.fields['whatsapp_country_code'] = _whatsappCountryDialCode;
       request.fields['married'] = _selectedMarried ?? '';
-      request.fields['valuvu'] = _valuvuController.text;
-      request.fields['thottam'] = _thottamController.text;
-      request.fields['education'] = _selectedEducation == 'Others' ? _educationController.text : (_selectedEducation ?? '');
-      request.fields['profession'] = _selectedProfession == 'Others' ? _professionController.text : (_selectedProfession ?? '');
+      request.fields['valuvu'] = _valuvuController.text.trim();
+      request.fields['thottam'] = _thottamController.text.trim();
+      request.fields['education'] = _selectedEducation == 'Others' ? _educationController.text.trim() : (_selectedEducation ?? '');
+      request.fields['profession'] = _selectedProfession == 'Others' ? _professionController.text.trim() : (_selectedProfession ?? '');
       final bool canPublish = _selectedProfession == 'Doctor' || _selectedProfession == 'Lawyer';
       final bool isPub = canPublish && _publishOption == 'Yes';
       request.fields['is_profile_published'] = isPub.toString();
@@ -724,17 +931,17 @@ class _RegistrationFormState extends State<RegistrationForm> {
         request.fields['specialization'] = _specializationController.text.trim();
         request.fields['qualifications'] = _qualificationsController.text.trim().isNotEmpty
             ? _qualificationsController.text.trim()
-            : (_selectedEducation == 'Others' ? _educationController.text : (_selectedEducation ?? ''));
+            : (_selectedEducation == 'Others' ? _educationController.text.trim() : (_selectedEducation ?? ''));
         request.fields['workplace'] = _workplaceController.text.trim();
         request.fields['experience_years'] = _experienceController.text.trim();
         request.fields['bio_summary'] = _bioSummaryController.text.trim();
       }
       request.fields['state_id'] = '31';
       request.fields['state'] = 'Tamil Nadu';
-      request.fields['district'] = _selectedDistrict == 'Others' ? _manualDistrictController.text : (_selectedDistrict ?? '');
-      request.fields['taluk'] = _selectedTaluk == 'Others' ? _manualTalukController.text : (_selectedTaluk ?? '');
-      request.fields['panchayat'] = _selectedPanchayat == 'Others' ? _manualPanchayatController.text : (_selectedPanchayat ?? '');
-      request.fields['village'] = _selectedVillage == 'Others' ? _manualVillageController.text : (_selectedVillage ?? '');
+      request.fields['district'] = _selectedDistrict == 'Others' ? _manualDistrictController.text.trim() : (_selectedDistrict ?? '');
+      request.fields['taluk'] = _selectedTaluk == 'Others' ? _manualTalukController.text.trim() : (_selectedTaluk ?? '');
+      request.fields['panchayat'] = _selectedPanchayat == 'Others' ? _manualPanchayatController.text.trim() : (_selectedPanchayat ?? '');
+      request.fields['village'] = _selectedVillage == 'Others' ? _manualVillageController.text.trim() : (_selectedVillage ?? '');
       // Split native street by comma
       String fullStreet = _streetController.text.trim();
       String doorNo = '';
@@ -746,13 +953,13 @@ class _RegistrationFormState extends State<RegistrationForm> {
       }
       request.fields['street'] = streetName;
       request.fields['door_no'] = doorNo;
-      request.fields['pincode'] = _pinCodeController.text;
+      request.fields['pincode'] = _pinCodeController.text.trim();
       request.fields['cur_address_type'] = _selectedCurrentAddressType ?? '';
       request.fields['cur_state'] = _selectedCurrentAddressType == 'Tamil Nadu' ? 'Tamil Nadu' : (_selectedCurrState ?? '');
-      request.fields['cur_district'] = _selectedCurrDistrict == 'Others' ? _manualCurrDistrictController.text : (_selectedCurrDistrict ?? '');
-      request.fields['cur_taluk'] = _selectedCurrTaluk == 'Others' ? _manualCurrTalukController.text : (_selectedCurrTaluk ?? '');
-      request.fields['cur_panchayat'] = _selectedCurrPanchayat == 'Others' ? _manualCurrPanchayatController.text : (_selectedCurrPanchayat ?? '');
-      request.fields['cur_village'] = _selectedCurrVillage == 'Others' ? _manualCurrVillageController.text : (_selectedCurrVillage ?? '');
+      request.fields['cur_district'] = _selectedCurrDistrict == 'Others' ? _manualCurrDistrictController.text.trim() : (_selectedCurrDistrict ?? '');
+      request.fields['cur_taluk'] = _selectedCurrTaluk == 'Others' ? _manualCurrTalukController.text.trim() : (_selectedCurrTaluk ?? '');
+      request.fields['cur_panchayat'] = _selectedCurrPanchayat == 'Others' ? _manualCurrPanchayatController.text.trim() : (_selectedCurrPanchayat ?? '');
+      request.fields['cur_village'] = _selectedCurrVillage == 'Others' ? _manualCurrVillageController.text.trim() : (_selectedCurrVillage ?? '');
       
       // Split current street by comma
       String fullCurStreet = _currStreetController.text.trim();
@@ -765,12 +972,12 @@ class _RegistrationFormState extends State<RegistrationForm> {
       }
       request.fields['cur_street'] = curStreetName;
       request.fields['cur_door_no'] = curDoorNo;
-      request.fields['cur_pincode'] = _currPinCodeController.text;
+      request.fields['cur_pincode'] = _currPinCodeController.text.trim();
       request.fields['nri_country'] = _selectedCountry ?? '';
       request.fields['nri_state'] = _selectedCurrState ?? '';
       request.fields['nri_city'] = _selectedCurrCity ?? '';
-      request.fields['nri_zip'] = _currZipController.text;
-      request.fields['nri_full_address'] = _currFullAddressController.text;
+      request.fields['nri_zip'] = _currZipController.text.trim();
+      request.fields['nri_full_address'] = _currFullAddressController.text.trim();
       request.fields['submitter_role'] = (widget.submitterRole ?? 3).toString();
       request.fields['is_privilege'] = _isPrivilege ? 'true' : 'false';
 
@@ -833,6 +1040,11 @@ class _RegistrationFormState extends State<RegistrationForm> {
             _phoneExists = true;
           });
           _phoneFieldKey.currentState?.validate();
+        } else if (errorMsg.contains('Email already')) {
+          setState(() {
+            _emailExists = true;
+          });
+          _emailFieldKey.currentState?.validate();
         } else {
           if (mounted) {
             showStatusDialog(
@@ -1026,8 +1238,10 @@ class _RegistrationFormState extends State<RegistrationForm> {
                                 }
                               });
                             }, focusNode: _focusNodes['Education']),
-                            if (_selectedEducation == 'Others')
-                              _buildInputField('Enter Education', _educationController, isMobile, maxLength: 254),
+                            if (_selectedEducation == 'Others') ...[
+                              const SizedBox(height: 12),
+                              _buildInputField('Enter Education *', _educationController, isMobile, maxLength: 254),
+                            ],
                           ],
                         ),
                         Column(
@@ -1044,8 +1258,10 @@ class _RegistrationFormState extends State<RegistrationForm> {
                                 }
                               });
                             }, focusNode: _focusNodes['Profession']),
-                            if (_selectedProfession == 'Others')
-                              _buildInputField('Enter Profession', _professionController, isMobile, maxLength: 254),
+                            if (_selectedProfession == 'Others') ...[
+                              const SizedBox(height: 12),
+                              _buildInputField('Enter Profession *', _professionController, isMobile, maxLength: 254),
+                            ],
                           ],
                         ),
                         if (!isMobile) const SizedBox.shrink(),
@@ -1270,10 +1486,57 @@ class _RegistrationFormState extends State<RegistrationForm> {
                         Icons.home_outlined, 
                         'Current Address *',
                         trailing: _selectedCurrentAddressType == 'Tamil Nadu'
-                          ? TextButton.icon(
-                              onPressed: _copyNativeToCurrent,
-                              icon: const Icon(Icons.copy_all, size: 16, color: mediumBrown),
-                              label: const Text('Same as Native', style: TextStyle(color: mediumBrown, fontSize: 12, fontWeight: FontWeight.bold)),
+                          ? Opacity(
+                              opacity: (_isNativeAddressComplete || _currSameAsNative) ? 1.0 : 0.45,
+                              child: InkWell(
+                                onTap: () {
+                                  if (!_isNativeAddressComplete && !_currSameAsNative) {
+                                    showStatusDialog(
+                                      context,
+                                      title: 'Native Address Required',
+                                      message: 'Please complete all Native Address fields before selecting Same as Native.',
+                                      type: DialogType.warning,
+                                    );
+                                    return;
+                                  }
+                                  setState(() {
+                                    _currSameAsNative = !_currSameAsNative;
+                                  });
+                                  if (_currSameAsNative) {
+                                    _copyNativeToCurrent();
+                                  }
+                                },
+                                borderRadius: BorderRadius.circular(6),
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      SizedBox(
+                                        width: 22,
+                                        height: 22,
+                                        child: Checkbox(
+                                          value: _currSameAsNative,
+                                          activeColor: primaryBrown,
+                                          materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                          onChanged: (!_isNativeAddressComplete && !_currSameAsNative)
+                                              ? null
+                                              : (v) {
+                                                  setState(() {
+                                                    _currSameAsNative = v ?? false;
+                                                  });
+                                                  if (_currSameAsNative) {
+                                                    _copyNativeToCurrent();
+                                                  }
+                                                },
+                                        ),
+                                      ),
+                                      const SizedBox(width: 6),
+                                      const Text('Same as Native', style: TextStyle(color: mediumBrown, fontSize: 12, fontWeight: FontWeight.bold)),
+                                    ],
+                                  ),
+                                ),
+                              ),
                             )
                           : null,
                       ),
@@ -1284,6 +1547,9 @@ class _RegistrationFormState extends State<RegistrationForm> {
                         onChanged: (v) {
                           setState(() {
                             _selectedCurrentAddressType = v;
+                            if (v != 'Tamil Nadu') {
+                              _currSameAsNative = false;
+                            }
                             _selectedCurrState = null;
                             _selectedCurrCity = null;
                             _selectedCountry = null;
@@ -1308,7 +1574,13 @@ class _RegistrationFormState extends State<RegistrationForm> {
 
                       if (_selectedCurrentAddressType == 'Tamil Nadu') ...[
                         const SizedBox(height: 16),
-                        _buildResponsiveRow(isMobile, [
+                        Opacity(
+                          opacity: _currSameAsNative ? 0.65 : 1.0,
+                          child: AbsorbPointer(
+                            absorbing: _currSameAsNative,
+                            child: Column(
+                              children: [
+                                _buildResponsiveRow(isMobile, [
                           Column(
                             children: [
                               _buildDropdownField('District *', _currDistricts, isMobile, 
@@ -1386,6 +1658,10 @@ class _RegistrationFormState extends State<RegistrationForm> {
                           if (!isMobile) const SizedBox.shrink(),
                           if (!isMobile) const SizedBox.shrink(),
                         ]),
+                              ],
+                            ),
+                          ),
+                        ),
                       ] else if (_selectedCurrentAddressType == 'Other State') ...[
                         const SizedBox(height: 16),
                         _buildResponsiveRow(isMobile, [
@@ -1402,7 +1678,7 @@ class _RegistrationFormState extends State<RegistrationForm> {
                             value: _selectedCurrCity,
                             focusNode: _focusNodes['Curr City'],
                             onChanged: (v) => setState(() => _selectedCurrCity = v)),
-                          _buildInputField('Zip / Postal Code *', _currZipController, isMobile, keyboardType: TextInputType.number, maxLength: 6, focusNode: _focusNodes['Curr Zip']),
+                          _buildInputField('Zip / Postal Code *', _currZipController, isMobile, maxLength: 10, focusNode: _focusNodes['Curr Zip']),
                         ]),
                         _buildTextArea('Full Address (House no, street, area) *', _currFullAddressController, isMobile, focusNode: _focusNodes['Curr Full Address']),
                       ] else if (_selectedCurrentAddressType == 'NRI') ...[
@@ -1430,7 +1706,7 @@ class _RegistrationFormState extends State<RegistrationForm> {
                             value: _selectedCurrCity,
                             focusNode: _focusNodes['Curr City'],
                             onChanged: (v) => setState(() => _selectedCurrCity = v)),
-                          _buildInputField('Zip / Postal Code *', _currZipController, isMobile, keyboardType: TextInputType.number, maxLength: 6, focusNode: _focusNodes['Curr Zip']),
+                          _buildInputField('Zip / Postal Code *', _currZipController, isMobile, maxLength: 10, focusNode: _focusNodes['Curr Zip']),
                         ]),
                         _buildTextArea('Full Address (House no, street, area) *', _currFullAddressController, isMobile, focusNode: _focusNodes['Curr Full Address']),
                       ],
@@ -1446,8 +1722,6 @@ class _RegistrationFormState extends State<RegistrationForm> {
                       _buildResponsiveRow(isMobile, [
                         _buildFileUploadField('Upload Your Passport size photo *', isMobile),
                         _buildFileUploadField('Upload Community Certificate', isMobile),
-                        if (!isMobile) const SizedBox.shrink(),
-                        if (!isMobile) const SizedBox.shrink(),
                       ]),
                       
                       const SizedBox(height: 12),
@@ -1461,46 +1735,48 @@ class _RegistrationFormState extends State<RegistrationForm> {
                       const SizedBox(height: 32),
                       
                       // Agreement and Register
-                      Wrap(
-                        alignment: WrapAlignment.center,
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        children: [
-                          Checkbox(
-                            value: _isAgreed,
-                            onChanged: (v) => setState(() => _isAgreed = v ?? false),
-                            activeColor: mediumBrown,
-                          ),
-                          MouseRegion(
-                            cursor: SystemMouseCursors.click,
-                            child: GestureDetector(
-                              onTap: () => setState(() => _isAgreed = !_isAgreed),
-                              child: Text(AppLocalizations.of(context)?.iAgreeToThe ?? 'I agree to the ', style: const TextStyle(fontSize: 13)),
+                      Center(
+                        child: Wrap(
+                          alignment: WrapAlignment.center,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            Checkbox(
+                              value: _isAgreed,
+                              onChanged: (v) => setState(() => _isAgreed = v ?? false),
+                              activeColor: mediumBrown,
                             ),
-                          ),
-                          TextButton(
-                            onPressed: () {
-                              Navigator.push(context, MaterialPageRoute(builder: (context) => const TermsAndConditionsPage()));
-                            },
-                            style: TextButton.styleFrom(
-                              padding: EdgeInsets.zero,
-                              minimumSize: Size.zero,
-                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                            MouseRegion(
+                              cursor: SystemMouseCursors.click,
+                              child: GestureDetector(
+                                onTap: () => setState(() => _isAgreed = !_isAgreed),
+                                child: Text(AppLocalizations.of(context)?.iAgreeToThe ?? 'I agree to the ', style: const TextStyle(fontSize: 13)),
+                              ),
                             ),
-                            child: Text(AppLocalizations.of(context)?.termsAndConditionsTitle ?? 'Terms and Conditions', style: const TextStyle(decoration: TextDecoration.underline, fontSize: 13, color: mediumBrown, fontWeight: FontWeight.bold)),
-                          ),
-                          Text(AppLocalizations.of(context)?.andText ?? ' and ', style: const TextStyle(fontSize: 13)),
-                          TextButton(
-                            onPressed: () {
-                              Navigator.push(context, MaterialPageRoute(builder: (context) => const PrivacyPolicyPage()));
-                            },
-                            style: TextButton.styleFrom(
-                              padding: EdgeInsets.zero,
-                              minimumSize: Size.zero,
-                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                            TextButton(
+                              onPressed: () {
+                                Navigator.push(context, MaterialPageRoute(builder: (context) => const TermsAndConditionsPage()));
+                              },
+                              style: TextButton.styleFrom(
+                                padding: EdgeInsets.zero,
+                                minimumSize: Size.zero,
+                                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                              ),
+                              child: Text(AppLocalizations.of(context)?.termsAndConditionsTitle ?? 'Terms and Conditions', style: const TextStyle(decoration: TextDecoration.underline, fontSize: 13, color: mediumBrown, fontWeight: FontWeight.bold)),
                             ),
-                            child: Text(AppLocalizations.of(context)?.privacyPolicy ?? 'Privacy Policy', style: const TextStyle(decoration: TextDecoration.underline, fontSize: 13, color: mediumBrown, fontWeight: FontWeight.bold)),
-                          ),
-                        ],
+                            Text(AppLocalizations.of(context)?.andText ?? ' and ', style: const TextStyle(fontSize: 13)),
+                            TextButton(
+                              onPressed: () {
+                                Navigator.push(context, MaterialPageRoute(builder: (context) => const PrivacyPolicyPage()));
+                              },
+                              style: TextButton.styleFrom(
+                                padding: EdgeInsets.zero,
+                                minimumSize: Size.zero,
+                                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                              ),
+                              child: Text(AppLocalizations.of(context)?.privacyPolicy ?? 'Privacy Policy', style: const TextStyle(decoration: TextDecoration.underline, fontSize: 13, color: mediumBrown, fontWeight: FontWeight.bold)),
+                            ),
+                          ],
+                        ),
                       ),
                       
                       const SizedBox(height: 20),
@@ -2059,15 +2335,25 @@ class _RegistrationFormState extends State<RegistrationForm> {
           style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w500, color: const Color(0xFF333333)),
           validator: (value) {
             final val = value ?? '';
+            if (val.isNotEmpty && val.trim().isEmpty) {
+              return 'Cannot contain only spaces';
+            }
+            if (val != val.trim()) {
+              return 'Leading or trailing spaces are not allowed';
+            }
             if (label.contains('Name') && !label.contains('Street') && !label.contains('Village')) {
               if (val.trim().isEmpty && _showMandatoryErrors) return 'Please fill this field';
               if (val.trim().isNotEmpty && val.trim().length < 3) return 'Name must be at least 3 characters';
               if (val.trim().isNotEmpty && !RegExp(r'^[a-zA-Z\s\.]+$').hasMatch(val.trim())) return 'Only letters, spaces, and dots allowed';
+              if (val.trim().isNotEmpty && !RegExp(r'[a-zA-Z]').hasMatch(val.trim())) return 'Name must contain at least one letter';
             }
             if ((label.contains('Thottam') || label.contains('Valuvu')) && val.trim().isNotEmpty) {
+              if (val.trim().length < 2) return 'Must be at least 2 characters';
               if (!RegExp(r'^[a-zA-Z\s\.]+$').hasMatch(val.trim())) return 'Only letters, spaces, and dots allowed';
+              if (!RegExp(r'[a-zA-Z]').hasMatch(val.trim())) return 'Must contain at least one letter';
             }
             if ((label.contains('Education') || label.contains('Profession') || label.contains('District') || label.contains('Taluk') || label.contains('Panchayat') || label.contains('Village')) && val.trim().isNotEmpty) {
+              if (val.trim().length < 2) return 'Must be at least 2 characters';
               if (!RegExp(r'[a-zA-Z]').hasMatch(val.trim())) return 'Must contain at least one letter';
             }
             if (label.contains('Phone')) {
@@ -2076,16 +2362,31 @@ class _RegistrationFormState extends State<RegistrationForm> {
               if (_phoneExists) return 'Phone number already exist.';
             }
             if ((label.toLowerCase().contains('pin code') || label.toLowerCase().contains('zip')) && val.isNotEmpty) {
-              if (!RegExp(r'^[0-9]+$').hasMatch(val)) return 'Only numbers allowed';
-              if (int.tryParse(val) == 0) return 'Invalid PIN code';
+              if (identical(controller, _currZipController) && _selectedCurrentAddressType == 'NRI') {
+                final nriErr = _validateNriPostalCode(val, _selectedCountry, _selectedCurrState, _selectedCurrCity);
+                if (nriErr != null) return nriErr;
+              } else {
+                if (!RegExp(r'^[0-9]+$').hasMatch(val)) return 'Only numbers allowed';
+                if (label.toLowerCase().contains('pin code') && val.length != 6) return 'Pin Code must be 6 digits';
+                if (int.tryParse(val) == 0) return 'Invalid PIN code';
+                final bool isTamilNaduPin = identical(controller, _pinCodeController) ||
+                    (identical(controller, _currPinCodeController) && _selectedCurrentAddressType == 'Tamil Nadu');
+                if (isTamilNaduPin && !val.startsWith('6')) {
+                  return 'Tamil Nadu PIN code must start with 6';
+                }
+                if (identical(controller, _currZipController) && _selectedCurrentAddressType == 'Other State') {
+                  final pinErr = _validateOtherStatePin(val, _selectedCurrState, _selectedCurrCity);
+                  if (pinErr != null) return pinErr;
+                }
+              }
             }
             if (label.contains('*') && val.trim().isEmpty && _showMandatoryErrors) {
               return 'Please fill this field';
             }
-            if (label.contains('Street Name') && val.trim().isNotEmpty) {
+            if ((label.contains('Street Name') || label.contains('Full Address')) && val.trim().isNotEmpty) {
               if (val.trim().length < 4) return 'Address is too short';
-              if (!RegExp(r'[a-zA-Z]').hasMatch(val.trim())) return 'Must contain at least one letter';
               if (RegExp(r'^[^a-zA-Z0-9]+$').hasMatch(val.trim())) return 'Please enter a valid address';
+              if (!RegExp(r'[a-zA-Z]').hasMatch(val.trim())) return 'Must contain at least one letter';
             }
             if ((label.contains('Manual') || label.contains('Enter')) && val.trim().isNotEmpty) {
               if (RegExp(r'^[^a-zA-Z0-9]+$').hasMatch(val.trim())) return 'Please enter a valid name';
@@ -2324,12 +2625,19 @@ class _RegistrationFormState extends State<RegistrationForm> {
         _buildLabelText('Email'),
         const SizedBox(height: 6),
         TextFormField(
+          key: _emailFieldKey,
           controller: _emailController,
           focusNode: focusNode,
+          autovalidateMode: AutovalidateMode.onUserInteraction,
           validator: (value) {
-            final val = value ?? '';
+            final raw = value ?? '';
+            if (raw.isNotEmpty && raw.trim().isEmpty) return 'Cannot contain only spaces';
+            if (raw != raw.trim()) return 'Leading or trailing spaces are not allowed';
+            final val = raw.trim();
             if (val.isEmpty) return null;
+            if (RegExp(r'[A-Z]').hasMatch(val)) return 'Email must be in lowercase only';
             if (!RegExp(r'^[\w-\.]+@([\w-]+\.)+[\w-]{2,4}$').hasMatch(val)) return 'Invalid email';
+            if (_emailExists) return 'Email already exists.';
             return null;
           },
           maxLength: 100,
@@ -2368,14 +2676,21 @@ class _RegistrationFormState extends State<RegistrationForm> {
                   height: 24,
                   child: Checkbox(
                     value: _whatsappSameAsPhone, 
-                    onChanged: (v) => setState(() {
-                      _whatsappSameAsPhone = v!;
-                      if (_whatsappSameAsPhone) {
-                        _whatsappController.text = _phoneController.text;
-                        _whatsappCountryCode = _phoneCountryCode;
-                        _whatsappCountryDialCode = _phoneCountryDialCode;
+                    onChanged: (v) {
+                      setState(() {
+                        _whatsappSameAsPhone = v!;
+                        if (_whatsappSameAsPhone) {
+                          _whatsappController.text = _phoneController.text;
+                          _whatsappCountryCode = _phoneCountryCode;
+                          _whatsappCountryDialCode = _phoneCountryDialCode;
+                          _whatsappExists = _phoneExists;
+                        }
+                      });
+                      _whatsappFieldKey.currentState?.validate();
+                      if (_whatsappSameAsPhone && _whatsappController.text.length == 10) {
+                        _checkExistence(whatsapp: _whatsappController.text);
                       }
-                    }), 
+                    }, 
                     activeColor: primaryBrown
                   ),
                 ),
@@ -2387,18 +2702,24 @@ class _RegistrationFormState extends State<RegistrationForm> {
         ),
         const SizedBox(height: 2),
         CustomPhoneField(
+          fieldKey: _whatsappFieldKey,
           label: '', // Handled above
           controller: _whatsappController,
           focusNode: focusNode,
           initialCountryCode: _whatsappCountryCode,
+          readOnly: _whatsappSameAsPhone,
           onCountryChanged: (c) {
             setState(() {
               _whatsappCountryCode = c.code;
               _whatsappCountryDialCode = '+${c.dialCode}';
               _whatsappController.clear();
+              _whatsappExists = false;
             });
           },
           validator: (value) {
+            final val = (value ?? '').trim();
+            if (val.isEmpty) return _showMandatoryErrors ? 'Please fill this field' : null;
+            if (_whatsappExists) return 'WhatsApp number already exist.';
             return null;
           },
         ),
@@ -2475,10 +2796,40 @@ class _RegistrationFormState extends State<RegistrationForm> {
       String fileName = selectedFile.name;
       bool isPdf = fileName.toLowerCase().endsWith('.pdf');
       if (isPdf) {
-        previewWidget = const Icon(Icons.picture_as_pdf, color: Colors.red, size: 30);
+        previewWidget = Container(
+          width: 40,
+          height: 40,
+          decoration: BoxDecoration(
+            color: Colors.red.shade50,
+            borderRadius: BorderRadius.circular(6),
+          ),
+          alignment: Alignment.center,
+          child: const Icon(Icons.picture_as_pdf, color: Colors.red, size: 24),
+        );
       } else {
         if (kIsWeb) {
-          previewWidget = ClipRRect(borderRadius: BorderRadius.circular(4), child: Image.network(selectedFile.path, width: 40, height: 40, fit: BoxFit.cover, errorBuilder: (c,e,s) => const Icon(Icons.image, size: 30, color: accentGold)));
+          previewWidget = FutureBuilder<Uint8List>(
+            future: selectedFile.readAsBytes(),
+            builder: (context, snapshot) {
+              if (snapshot.hasData) {
+                return ClipRRect(
+                  borderRadius: BorderRadius.circular(4),
+                  child: Image.memory(
+                    snapshot.data!,
+                    width: 40,
+                    height: 40,
+                    fit: BoxFit.cover,
+                    errorBuilder: (c, e, s) => const Icon(Icons.image, size: 30, color: accentGold),
+                  ),
+                );
+              }
+              return const SizedBox(
+                width: 40,
+                height: 40,
+                child: Icon(Icons.image, size: 30, color: accentGold),
+              );
+            },
+          );
         } else {
           previewWidget = ClipRRect(borderRadius: BorderRadius.circular(4), child: Image.file(File(selectedFile.path), width: 40, height: 40, fit: BoxFit.cover, errorBuilder: (c,e,s) => const Icon(Icons.image, size: 30, color: accentGold)));
         }
@@ -2493,6 +2844,7 @@ class _RegistrationFormState extends State<RegistrationForm> {
         _buildLabelText(label),
         const SizedBox(height: 6),
         Container(
+          constraints: const BoxConstraints(minHeight: 62),
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
           decoration: BoxDecoration(
             color: Colors.white.withOpacity(0.9),
@@ -2508,6 +2860,7 @@ class _RegistrationFormState extends State<RegistrationForm> {
             ] : null,
           ),
           child: Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
             children: [
               Expanded(
                 child: MouseRegion(
@@ -2544,6 +2897,44 @@ class _RegistrationFormState extends State<RegistrationForm> {
               if (selectedFile != null) ...[
                 const SizedBox(width: 8),
                 Tooltip(
+                  message: 'Preview',
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(16),
+                    onTap: () => _previewSelectedFile(selectedFile!),
+                    child: Container(
+                      width: 30,
+                      height: 30,
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFFFF8E1),
+                        shape: BoxShape.circle,
+                        border: Border.all(color: accentGold.withOpacity(0.5)),
+                      ),
+                      child: const Icon(Icons.visibility_outlined, color: mediumBrown, size: 16),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 6),
+                Tooltip(
+                  message: 'Download',
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(16),
+                    onTap: () => _downloadSelectedFile(selectedFile!),
+                    child: Container(
+                      width: 30,
+                      height: 30,
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        color: Colors.green.shade50,
+                        shape: BoxShape.circle,
+                        border: Border.all(color: Colors.green.shade200),
+                      ),
+                      child: Icon(Icons.download_outlined, color: Colors.green.shade700, size: 16),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 6),
+                Tooltip(
                   message: 'Remove',
                   child: InkWell(
                     borderRadius: BorderRadius.circular(16),
@@ -2554,7 +2945,9 @@ class _RegistrationFormState extends State<RegistrationForm> {
                       });
                     },
                     child: Container(
-                      padding: const EdgeInsets.all(5),
+                      width: 30,
+                      height: 30,
+                      alignment: Alignment.center,
                       decoration: BoxDecoration(
                         color: Colors.red.shade50,
                         shape: BoxShape.circle,
@@ -2575,6 +2968,168 @@ class _RegistrationFormState extends State<RegistrationForm> {
           ),
       ],
     );
+  }
+
+  String _getMimeType(String filename) {
+    final lower = filename.toLowerCase();
+    if (lower.endsWith('.pdf')) return 'application/pdf';
+    if (lower.endsWith('.png')) return 'image/png';
+    if (lower.endsWith('.webp')) return 'image/webp';
+    if (lower.endsWith('.jpg') || lower.endsWith('.jpeg')) return 'image/jpeg';
+    return 'application/octet-stream';
+  }
+
+  Future<void> _downloadSelectedFile(XFile file) async {
+    try {
+      final bytes = await file.readAsBytes();
+      final mimeType = _getMimeType(file.name);
+      if (kIsWeb) {
+        downloadFileBytes(bytes, file.name, mimeType: mimeType);
+      } else {
+        final savePath = await fp_pkg.FilePicker.saveFile(
+          dialogTitle: 'Save Document',
+          fileName: file.name,
+          bytes: bytes,
+        );
+        if (savePath != null && savePath.isNotEmpty) {
+          final outFile = File(savePath);
+          await outFile.writeAsBytes(bytes);
+        }
+      }
+    } catch (e) {
+      if (mounted) {
+        showStatusDialog(
+          context,
+          title: 'Download Error',
+          message: 'Could not download document.',
+          type: DialogType.error,
+        );
+      }
+    }
+  }
+
+  Future<void> _previewSelectedFile(XFile file) async {
+    try {
+      final bytes = await file.readAsBytes();
+      final isPdf = file.name.toLowerCase().endsWith('.pdf');
+      final sizeLabel = bytes.length >= 1024 * 1024
+          ? '${(bytes.length / (1024 * 1024)).toStringAsFixed(2)} MB'
+          : '${(bytes.length / 1024).toStringAsFixed(1)} KB';
+      if (!mounted) return;
+      await showDialog(
+        context: context,
+        builder: (ctx) => Dialog(
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 640, maxHeight: 640),
+            child: Padding(
+              padding: const EdgeInsets.all(20),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      Icon(
+                        isPdf ? Icons.picture_as_pdf : Icons.image_outlined,
+                        color: isPdf ? Colors.red : accentGold,
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          file.name,
+                          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: primaryBrown),
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                      IconButton(
+                        icon: const Icon(Icons.close, color: Colors.grey),
+                        onPressed: () => Navigator.pop(ctx),
+                      ),
+                    ],
+                  ),
+                  const Divider(height: 20),
+                  if (isPdf)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 28, horizontal: 16),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Icon(Icons.picture_as_pdf, size: 64, color: Colors.red),
+                          const SizedBox(height: 12),
+                          Text(
+                            file.name,
+                            style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+                            textAlign: TextAlign.center,
+                          ),
+                          const SizedBox(height: 6),
+                          Text('PDF Document • $sizeLabel', style: TextStyle(fontSize: 13, color: Colors.grey[600])),
+                          if (kIsWeb) ...[
+                            const SizedBox(height: 18),
+                            ElevatedButton.icon(
+                              onPressed: () => openFileBytesInNewTab(bytes, mimeType: 'application/pdf'),
+                              icon: const Icon(Icons.open_in_new, size: 18),
+                              label: const Text('Open PDF'),
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: mediumBrown,
+                                foregroundColor: Colors.white,
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                    )
+                  else
+                    Flexible(
+                      child: Container(
+                        decoration: BoxDecoration(
+                          color: Colors.grey.shade100,
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: ClipRRect(
+                          borderRadius: BorderRadius.circular(10),
+                          child: InteractiveViewer(
+                            child: Image.memory(bytes, fit: BoxFit.contain),
+                          ),
+                        ),
+                      ),
+                    ),
+                  const SizedBox(height: 16),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.end,
+                    children: [
+                      OutlinedButton.icon(
+                        onPressed: () => _downloadSelectedFile(file),
+                        icon: const Icon(Icons.download_outlined, size: 18),
+                        label: const Text('Download'),
+                      ),
+                      const SizedBox(width: 10),
+                      ElevatedButton(
+                        onPressed: () => Navigator.pop(ctx),
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: primaryBrown,
+                          foregroundColor: Colors.white,
+                        ),
+                        child: const Text('Close'),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+    } catch (e) {
+      if (mounted) {
+        showStatusDialog(
+          context,
+          title: 'Preview Error',
+          message: 'Could not preview document.',
+          type: DialogType.error,
+        );
+      }
+    }
   }
 
   Future<void> _handleRegistrationFileTap(String label, bool isPassport) async {
@@ -2653,6 +3208,18 @@ class _RegistrationFormState extends State<RegistrationForm> {
                               title: isTamil ? 'புகைப்படம் எடுக்க' : 'Take Photo',
                             );
                             if (captured != null && mounted) {
+                              final length = await captured.length();
+                              if (length > 2 * 1024 * 1024) {
+                                if (mounted) {
+                                  showStatusDialog(
+                                    context,
+                                    title: 'Validation Error',
+                                    message: 'File size exceeds the allowed limit of 2 MB.',
+                                    type: DialogType.error,
+                                  );
+                                }
+                                return;
+                              }
                               setState(() => _memberImage = captured);
                             }
                           } else {
@@ -2666,12 +3233,12 @@ class _RegistrationFormState extends State<RegistrationForm> {
                               );
                               if (picked != null) {
                                 final length = await picked.length();
-                                if (length > 5 * 1024 * 1024) {
+                                if (length > 2 * 1024 * 1024) {
                                   if (mounted) {
                                     showStatusDialog(
                                       context,
                                       title: 'Validation Error',
-                                      message: 'File size exceeds the allowed limit of 5 MB.',
+                                      message: 'File size exceeds the allowed limit of 2 MB.',
                                       type: DialogType.error,
                                     );
                                   }
@@ -2749,12 +3316,12 @@ class _RegistrationFormState extends State<RegistrationForm> {
         }
         return;
       }
-      if (file.size > 5 * 1024 * 1024) {
+      if (file.size > 2 * 1024 * 1024) {
         if (mounted) {
           showStatusDialog(
             context,
             title: 'Validation Error',
-            message: 'File size exceeds the allowed limit of 5 MB.',
+            message: 'File size exceeds the allowed limit of 2 MB.',
             type: DialogType.error,
           );
         }
@@ -2780,6 +3347,22 @@ class _RegistrationFormState extends State<RegistrationForm> {
             controller: controller,
             focusNode: focusNode,
             maxLines: 4,
+            autovalidateMode: AutovalidateMode.onUserInteraction,
+            validator: (value) {
+              final raw = value ?? '';
+              if (raw.isNotEmpty && raw.trim().isEmpty) return 'Cannot contain only spaces';
+              if (raw != raw.trim()) return 'Leading or trailing spaces are not allowed';
+              final val = raw.trim();
+              if (label.contains('*') && val.isEmpty && _showMandatoryErrors) {
+                return 'Please fill this field';
+              }
+              if (label.contains('Full Address') && val.isNotEmpty) {
+                if (val.length < 4) return 'Address is too short';
+                if (RegExp(r'^[^a-zA-Z0-9]+$').hasMatch(val)) return 'Please enter a valid address';
+                if (!RegExp(r'[a-zA-Z]').hasMatch(val)) return 'Must contain at least one letter';
+              }
+              return null;
+            },
             decoration: InputDecoration(
               fillColor: Colors.white.withOpacity(0.9),
               filled: true,
@@ -2851,6 +3434,8 @@ class _RegistrationFormState extends State<RegistrationForm> {
       else if (baseLabel == 'Village' || baseLabel == 'Village Name') translatedLabel = loc.villageUpperHeader ?? loc.villageLabel ?? baseLabel;
       else if (baseLabel == 'Enter Village' || baseLabel == 'Enter Village Name') translatedLabel = Localizations.localeOf(context).languageCode == 'ta' ? 'கிராமத்தை உள்ளிடவும்' : baseLabel;
       else if (baseLabel == 'Enter Panchayat') translatedLabel = Localizations.localeOf(context).languageCode == 'ta' ? 'பஞ்சாயத்தை உள்ளிடவும்' : baseLabel;
+      else if (baseLabel == 'Enter Education') translatedLabel = Localizations.localeOf(context).languageCode == 'ta' ? 'கல்வியை உள்ளிடவும்' : baseLabel;
+      else if (baseLabel == 'Enter Profession') translatedLabel = Localizations.localeOf(context).languageCode == 'ta' ? 'தொழிலை உள்ளிடவும்' : baseLabel;
       else if (baseLabel == 'Door No & Street Name') translatedLabel = loc.streetNameLabel ?? baseLabel;
       else if (baseLabel == 'Pin Code' || baseLabel == 'Zip / Postal Code' || baseLabel == 'Zip/Postal Code') translatedLabel = loc.pincodeLabel ?? baseLabel;
       else if (baseLabel == 'Current Address Type') translatedLabel = loc.currentAddressTypeLabel ?? baseLabel;

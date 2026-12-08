@@ -14,6 +14,7 @@ class CustomPhoneField extends StatefulWidget {
   final ValueChanged<Country>? onCountryChanged;
   final bool showDropdownOnRight;
   final String initialCountryCode;
+  final bool readOnly;
 
   const CustomPhoneField({
     Key? key,
@@ -27,6 +28,7 @@ class CustomPhoneField extends StatefulWidget {
     this.onCountryChanged,
     this.showDropdownOnRight = false,
     this.initialCountryCode = 'IN',
+    this.readOnly = false,
   }) : super(key: key);
 
   @override
@@ -159,6 +161,7 @@ class _CustomPhoneFieldState extends State<CustomPhoneField> {
             key: _mobileFieldKey,
             controller: widget.controller,
             focusNode: widget.focusNode,
+            readOnly: widget.readOnly,
             keyboardType: TextInputType.phone,
             autovalidateMode: widget.isDarkTheme ? AutovalidateMode.disabled : AutovalidateMode.onUserInteraction,
             inputFormatters: [
@@ -171,7 +174,7 @@ class _CustomPhoneFieldState extends State<CustomPhoneField> {
                   ? const TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.w500)
                   : const TextStyle(fontSize: 13, color: Colors.grey),
               prefixIcon: widget.showDropdownOnRight ? null : GestureDetector(
-                onTap: _toggleCountryDropdown,
+                onTap: widget.readOnly ? null : _toggleCountryDropdown,
                 child: Container(
                   color: Colors.transparent,
                   padding: const EdgeInsets.symmetric(horizontal: 8),
@@ -198,7 +201,7 @@ class _CustomPhoneFieldState extends State<CustomPhoneField> {
                 ),
               ),
               suffixIcon: widget.showDropdownOnRight ? GestureDetector(
-                onTap: _toggleCountryDropdown,
+                onTap: widget.readOnly ? null : _toggleCountryDropdown,
                 child: Container(
                   color: Colors.transparent,
                   padding: const EdgeInsets.symmetric(horizontal: 8),
@@ -242,13 +245,15 @@ class _CustomPhoneFieldState extends State<CustomPhoneField> {
               ),
               errorStyle: widget.isDarkTheme ? const TextStyle(height: 0, fontSize: 0, color: Colors.transparent) : null,
               filled: widget.isDarkTheme ? false : true,
-              fillColor: widget.isDarkTheme ? Colors.transparent : Colors.white.withOpacity(0.9),
+              fillColor: widget.isDarkTheme
+                  ? Colors.transparent
+                  : (widget.readOnly ? Colors.grey.shade100 : Colors.white.withOpacity(0.9)),
               contentPadding: widget.isDarkTheme 
                   ? const EdgeInsets.symmetric(horizontal: 20, vertical: 15)
                   : const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
             ),
             style: TextStyle(
-              color: widget.isDarkTheme ? Colors.white : Colors.black87,
+              color: widget.isDarkTheme ? Colors.white : (widget.readOnly ? Colors.black54 : Colors.black87),
             ),
             cursorColor: widget.isDarkTheme ? Colors.white : null,
             validator: (value) {
