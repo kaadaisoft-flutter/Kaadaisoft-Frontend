@@ -101,6 +101,11 @@ class AddFamilyMemberFormState extends State<AddFamilyMemberForm> {
   String? _selectedCurrVillage;
   String? _selectedCountry;
   String? _selectedCurrCity;
+  final _manualCountryController = TextEditingController();
+  final _manualCurrStateController = TextEditingController();
+  final _manualCurrCityController = TextEditingController();
+
+  List<String> _withOthers(List<String> items) => [...items.where((e) => e != 'Others'), 'Others'];
   String? _selectedHusbandKulam;
   String? _selectedKulam;
   final _customKulamController = TextEditingController();
@@ -945,25 +950,109 @@ class AddFamilyMemberFormState extends State<AddFamilyMemberForm> {
                           ),
                         ] else if (_selectedCurrentAddressType == 'Other State') ...[
                           _buildResponsiveRow(isMobile, [
-                            _buildDropdownField('State *', _stateNames, isMobile, value: _selectedCurrState, onChanged: (v) {
-                              setState(() => _selectedCurrState = v);
-                              if (v != null) _updateCities('India', v);
-                            }),
-                            _buildDropdownField('City *', _cityNames, isMobile, value: _selectedCurrCity, onChanged: (v) => setState(() => _selectedCurrCity = v)),
+                            Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                _buildDropdownField('State *', _withOthers(_stateNames), isMobile, value: _selectedCurrState, onChanged: (v) {
+                                  if (v == 'Others') {
+                                    setState(() {
+                                      _selectedCurrState = 'Others';
+                                      _cityNames = [];
+                                      _selectedCurrCity = null;
+                                    });
+                                  } else {
+                                    setState(() => _selectedCurrState = v);
+                                    _manualCurrStateController.clear();
+                                    if (v != null) _updateCities('India', v);
+                                  }
+                                }),
+                                if (_selectedCurrState == 'Others') ...[
+                                  const SizedBox(height: 12),
+                                  _buildInputField('Enter State Name *', _manualCurrStateController, isMobile, maxLength: 100),
+                                ],
+                              ],
+                            ),
+                            Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                _buildDropdownField('City *', _withOthers(_cityNames), isMobile, value: _selectedCurrCity, onChanged: (v) {
+                                  setState(() {
+                                    _selectedCurrCity = v;
+                                    if (v != 'Others') _manualCurrCityController.clear();
+                                  });
+                                }),
+                                if (_selectedCurrCity == 'Others') ...[
+                                  const SizedBox(height: 12),
+                                  _buildInputField('Enter City Name *', _manualCurrCityController, isMobile, maxLength: 100),
+                                ],
+                              ],
+                            ),
                             _buildInputField('Zip/Postal Code *', _currPinCodeController, isMobile, keyboardType: TextInputType.number),
                           ]),
                           _buildTextArea('Full Address *', _currFullAddressController, isMobile),
                         ] else if (_selectedCurrentAddressType == 'NRI') ...[
                            _buildResponsiveRow(isMobile, [
-                            _buildDropdownField('Country *', _countryNames, isMobile, value: _selectedCountry, onChanged: (v) {
-                              setState(() => _selectedCountry = v);
-                              if (v != null) _updateStates(v);
-                            }),
-                            _buildDropdownField('State *', _stateNames, isMobile, value: _selectedCurrState, onChanged: (v) {
-                              setState(() => _selectedCurrState = v);
-                              if (v != null && _selectedCountry != null) _updateCities(_selectedCountry!, v);
-                            }),
-                            _buildDropdownField('City *', _cityNames, isMobile, value: _selectedCurrCity, onChanged: (v) => setState(() => _selectedCurrCity = v)),
+                            Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                _buildDropdownField('Country *', _withOthers(_countryNames), isMobile, value: _selectedCountry, onChanged: (v) {
+                                  if (v == 'Others') {
+                                    setState(() {
+                                      _selectedCountry = 'Others';
+                                      _stateNames = [];
+                                      _cityNames = [];
+                                      _selectedCurrState = null;
+                                      _selectedCurrCity = null;
+                                    });
+                                  } else {
+                                    setState(() => _selectedCountry = v);
+                                    _manualCountryController.clear();
+                                    if (v != null) _updateStates(v);
+                                  }
+                                }),
+                                if (_selectedCountry == 'Others') ...[
+                                  const SizedBox(height: 12),
+                                  _buildInputField('Enter Country Name *', _manualCountryController, isMobile, maxLength: 100),
+                                ],
+                              ],
+                            ),
+                            Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                _buildDropdownField('State *', _withOthers(_stateNames), isMobile, value: _selectedCurrState, onChanged: (v) {
+                                  if (v == 'Others') {
+                                    setState(() {
+                                      _selectedCurrState = 'Others';
+                                      _cityNames = [];
+                                      _selectedCurrCity = null;
+                                    });
+                                  } else {
+                                    setState(() => _selectedCurrState = v);
+                                    _manualCurrStateController.clear();
+                                    if (v != null && _selectedCountry != null && _selectedCountry != 'Others') _updateCities(_selectedCountry!, v);
+                                  }
+                                }),
+                                if (_selectedCurrState == 'Others') ...[
+                                  const SizedBox(height: 12),
+                                  _buildInputField('Enter State Name *', _manualCurrStateController, isMobile, maxLength: 100),
+                                ],
+                              ],
+                            ),
+                            Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                _buildDropdownField('City *', _withOthers(_cityNames), isMobile, value: _selectedCurrCity, onChanged: (v) {
+                                  setState(() {
+                                    _selectedCurrCity = v;
+                                    if (v != 'Others') _manualCurrCityController.clear();
+                                  });
+                                }),
+                                if (_selectedCurrCity == 'Others') ...[
+                                  const SizedBox(height: 12),
+                                  _buildInputField('Enter City Name *', _manualCurrCityController, isMobile, maxLength: 100),
+                                ],
+                              ],
+                            ),
                           ]),
                           _buildResponsiveRow(isMobile, [
                             _buildInputField('Zip/Postal Code *', _currPinCodeController, isMobile),
@@ -2236,7 +2325,7 @@ class AddFamilyMemberFormState extends State<AddFamilyMemberForm> {
     request.fields['pincode'] = _pinCodeController.text;
 
     request.fields['cur_address_type'] = _selectedCurrentAddressType == 'Tamil Nadu' ? 'TamilNadu' : (_selectedCurrentAddressType == 'Other State' ? 'OtherState' : 'NRI');
-    request.fields['cur_state'] = _selectedCurrState ?? '';
+    request.fields['cur_state'] = _selectedCurrState == 'Others' ? _manualCurrStateController.text.trim() : (_selectedCurrState ?? '');
     request.fields['cur_district'] = _selectedCurrDistrict ?? '';
     request.fields['cur_taluk'] = _selectedCurrTaluk ?? '';
     request.fields['cur_panchayat'] = _selectedCurrPanchayat ?? '';
@@ -2253,10 +2342,12 @@ class AddFamilyMemberFormState extends State<AddFamilyMemberForm> {
     request.fields['cur_street'] = curStreetName;
     request.fields['cur_door_no'] = curDoorNo;
     request.fields['cur_pincode'] = _currPinCodeController.text;
-    request.fields['cur_state'] = _selectedCurrentAddressType == 'Tamil Nadu' ? 'Tamil Nadu' : (_selectedCurrState ?? '');
-    request.fields['nri_country'] = _selectedCountry ?? '';
-    request.fields['nri_state'] = _selectedCurrState ?? '';
-    request.fields['nri_city'] = _selectedCurrCity ?? '';
+    request.fields['cur_state'] = _selectedCurrentAddressType == 'Tamil Nadu'
+        ? 'Tamil Nadu'
+        : (_selectedCurrState == 'Others' ? _manualCurrStateController.text.trim() : (_selectedCurrState ?? ''));
+    request.fields['nri_country'] = _selectedCountry == 'Others' ? _manualCountryController.text.trim() : (_selectedCountry ?? '');
+    request.fields['nri_state'] = _selectedCurrState == 'Others' ? _manualCurrStateController.text.trim() : (_selectedCurrState ?? '');
+    request.fields['nri_city'] = _selectedCurrCity == 'Others' ? _manualCurrCityController.text.trim() : (_selectedCurrCity ?? '');
     request.fields['nri_zip'] = _currPinCodeController.text;
     request.fields['nri_full_address'] = _currFullAddressController.text;
     request.fields['submitter_role'] = widget.submitterRole.toString();
