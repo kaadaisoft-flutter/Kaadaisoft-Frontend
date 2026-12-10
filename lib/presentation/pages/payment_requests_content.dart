@@ -1,7 +1,9 @@
 import 'dart:convert';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import '../../utils/api_config.dart';
+import '../../utils/download_helper.dart';
 import '../widgets/custom_dialog.dart';
 import '../../l10n/app_localizations.dart';
 
@@ -146,6 +148,109 @@ class _PaymentRequestsContentState extends State<PaymentRequestsContent> {
       imageUrl = '/$imageUrl';
     }
     imageUrl = '${ApiConfig.baseUrl}/assets$imageUrl';
+
+    final bool isPdf = imageUrl.toLowerCase().endsWith('.pdf');
+    final String fileName = imageUrl.split('/').last;
+
+    if (isPdf) {
+      showDialog(
+        context: context,
+        builder: (dialogCtx) => Dialog(
+          backgroundColor: Colors.white,
+          surfaceTintColor: Colors.white,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+          child: SizedBox(
+            width: 380,
+            child: Padding(
+              padding: const EdgeInsets.all(20),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Align(
+                    alignment: Alignment.topRight,
+                    child: IconButton(
+                      icon: const Icon(Icons.close),
+                      onPressed: () => Navigator.pop(dialogCtx),
+                    ),
+                  ),
+                  const Icon(Icons.picture_as_pdf, color: Colors.red, size: 64),
+                  const SizedBox(height: 12),
+                  const Text(
+                    'PDF Payment Receipt',
+                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Color(0xFF2D1B18)),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    fileName,
+                    style: const TextStyle(fontSize: 13, color: Colors.black54),
+                    textAlign: TextAlign.center,
+                  ),
+                  const SizedBox(height: 20),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      if (kIsWeb) ...[
+                        ElevatedButton.icon(
+                          onPressed: () async {
+                            try {
+                              final res = await http.get(Uri.parse(imageUrl));
+                              if (res.statusCode == 200) {
+                                openFileBytesInNewTab(res.bodyBytes, mimeType: 'application/pdf');
+                              } else if (mounted) {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  const SnackBar(content: Text('Failed to load PDF receipt.')),
+                                );
+                              }
+                            } catch (_) {
+                              if (mounted) {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  const SnackBar(content: Text('Failed to load PDF receipt.')),
+                                );
+                              }
+                            }
+                          },
+                          icon: const Icon(Icons.open_in_new, size: 18),
+                          label: const Text('Open PDF'),
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: const Color(0xFF5D1712),
+                            foregroundColor: Colors.white,
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                      ],
+                      OutlinedButton.icon(
+                        onPressed: () async {
+                          try {
+                            final res = await http.get(Uri.parse(imageUrl));
+                            if (res.statusCode == 200) {
+                              downloadFileBytes(res.bodyBytes, fileName, mimeType: 'application/pdf');
+                            } else if (mounted) {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                const SnackBar(content: Text('Failed to download PDF receipt.')),
+                              );
+                            }
+                          } catch (_) {
+                            if (mounted) {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                const SnackBar(content: Text('Failed to download PDF receipt.')),
+                              );
+                            }
+                          }
+                        },
+                        icon: const Icon(Icons.download, size: 18),
+                        label: const Text('Download PDF'),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+      return;
+    }
 
     showDialog(
       context: context,

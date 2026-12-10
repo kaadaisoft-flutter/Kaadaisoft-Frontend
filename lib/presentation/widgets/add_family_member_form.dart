@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/services.dart' show FilteringTextInputFormatter, rootBundle;
@@ -16,6 +17,7 @@ import 'custom_phone_field.dart';
 import 'custom_dialog.dart';
 import 'camera_capture_dialog.dart';
 import '../../utils/api_config.dart';
+import '../../utils/download_helper.dart';
 import '../../services/geo_data_service.dart';
 
 class AddFamilyMemberForm extends StatefulWidget {
@@ -23,6 +25,7 @@ class AddFamilyMemberForm extends StatefulWidget {
   final Map<String, dynamic> parentData;
   final int submitterRole;
   final String? preSelectedRelationship;
+  final bool isEmbeddedSpouse;
 
   const AddFamilyMemberForm({
     super.key, 
@@ -30,13 +33,14 @@ class AddFamilyMemberForm extends StatefulWidget {
     required this.parentData, 
     required this.submitterRole,
     this.preSelectedRelationship,
+    this.isEmbeddedSpouse = false,
   });
 
   @override
-  State<AddFamilyMemberForm> createState() => _AddFamilyMemberFormState();
+  AddFamilyMemberFormState createState() => AddFamilyMemberFormState();
 }
 
-class _AddFamilyMemberFormState extends State<AddFamilyMemberForm> {
+class AddFamilyMemberFormState extends State<AddFamilyMemberForm> {
   final _formKey = GlobalKey<FormState>();
   bool _isSaving = false;
   
@@ -99,6 +103,7 @@ class _AddFamilyMemberFormState extends State<AddFamilyMemberForm> {
   String? _selectedCurrCity;
   String? _selectedHusbandKulam;
   String? _selectedKulam;
+  final _customKulamController = TextEditingController();
 
   bool get _isKulamSelectable {
     final r = _selectedRelationship?.trim().toLowerCase();
@@ -167,6 +172,24 @@ class _AddFamilyMemberFormState extends State<AddFamilyMemberForm> {
   // Documents
   XFile? _memberImage;
   XFile? _communityCert;
+  bool _currSameAsNative = false;
+  Map<String, int> _existingRoleCounts = {};
+  String? _relationshipServerError;
+  final GlobalKey<AddFamilyMemberFormState> _wifeFormKey = GlobalKey<AddFamilyMemberFormState>();
+
+  bool get _showEmbeddedWifeForm =>
+      !widget.isEmbeddedSpouse &&
+      (_selectedRelationship == 'Brother' || _selectedRelationship == 'Son') &&
+      _selectedMarried == 'Yes';
+
+  bool get _requiresSeparatePhone => _showEmbeddedWifeForm;
+
+  bool get _isUsingHeadPhone {
+    if (!_requiresSeparatePhone) return false;
+    final headPhone = (widget.parentData['Phonenumber'] ?? widget.parentData['phone'] ?? '').toString().trim();
+    final currentPhone = _phoneController.text.trim();
+    return headPhone.isNotEmpty && currentPhone.isNotEmpty && currentPhone == headPhone;
+  }
 
   final Map<String, FocusNode> _focusNodes = {};
 
@@ -178,10 +201,20 @@ class _AddFamilyMemberFormState extends State<AddFamilyMemberForm> {
     _focusNodes['Phone Number'] = FocusNode();
     
     _phoneController.addListener(() {
-      if (_phoneController.text.length == 10) {
-        _checkExistence(_phoneController.text);
+      if (_whatsappSameAsPhone && _whatsappController.text != _phoneController.text) {
+        _whatsappController.text = _phoneController.text;
+      }
+      final phoneVal = _phoneController.text.trim();
+      if (phoneVal.length == 10) {
+        _checkExistence(phoneVal);
+        if (_requiresSeparatePhone) {
+          _phoneFieldKey.currentState?.validate();
+        }
       } else {
         if (_phoneExists) setState(() => _phoneExists = false);
+        if (_requiresSeparatePhone && phoneVal.isNotEmpty) {
+          _phoneFieldKey.currentState?.validate();
+        }
       }
     });
 
@@ -199,12 +232,161 @@ class _AddFamilyMemberFormState extends State<AddFamilyMemberForm> {
       }
     }
 
-    _selectedKulam = _isKulamSelectable ? null : 'Poondurai Kaadai';
+    _selectedKulam = 'Poondurai Kaadai';
+
+    if (widget.isEmbeddedSpouse) {
+      _selectedRelationship = 'Wife';
+      _selectedGender = 'Female';
+      _selectedMarried = 'Yes';
+    } else {
+      _fetchExistingFamilyRoles();
+    }
 
     _fetchDistricts();
     _loadGeoData();
     // Pre-fill address from parent
     _prefillFromParent();
+    _attachNativeUnlockListeners();
+  }
+
+  Future<void> _fetchExistingFamilyRoles() async {
+    try {
+      final res = await http.get(Uri.parse('${ApiConfig.baseUrl}/api/family-members/${widget.parentId}'));
+      if (res.statusCode == 200 && mounted) {
+        final decoded = jsonDecode(res.body);
+        final list = (decoded['data'] as List?) ?? [];
+        final existId = (widget.parentData['Existfamilyid'] ?? widget.parentData['existfamilyid'] ?? '').toString().trim();
+        final fmId = (widget.parentData['Familymembershipid'] ?? widget.parentData['familymembershipid'] ?? '').toString().trim();
+        final targetFid = existId.isNotEmpty ? existId : fmId;
+
+        final Map<String, int> counts = {};
+        for (final item in list) {
+          if (item is! Map) continue;
+          final status = (item['Approvedstatus'] ?? '').toString().trim().toLowerCase();
+          if (status == 'rejected') continue;
+          if (targetFid.isNotEmpty) {
+            final itemFm = (item['Familymembershipid'] ?? '').toString().trim();
+            final itemEx = (item['Existfamilyid'] ?? '').toString().trim();
+            if (itemFm != targetFid && itemEx != targetFid) continue;
+          }
+          final role = (item['MemberRole'] ?? '').toString().trim().toLowerCase();
+          if (role.isNotEmpty) {
+            counts[role] = (counts[role] ?? 0) + 1;
+          }
+        }
+        setState(() => _existingRoleCounts = counts);
+      }
+    } catch (_) {}
+  }
+
+  String? _mapRelationshipToFamilyHead(String? selectedRel) {
+    if (selectedRel == null || selectedRel.isEmpty) return selectedRel;
+    if (widget.isEmbeddedSpouse) return selectedRel;
+    final myRole = (widget.parentData['MemberRole'] ?? '').toString().trim().toLowerCase();
+    final myExistId = (widget.parentData['Existfamilyid'] ?? widget.parentData['existfamilyid'] ?? '').toString().trim();
+    if (myExistId.isEmpty) return selectedRel;
+
+    if (myRole == 'father' || myRole == 'mother') {
+      switch (selectedRel) {
+        case 'Son':
+          return 'Brother';
+        case 'Daughter':
+          return 'Sister';
+        case 'Wife':
+          return 'Mother';
+        case 'Husband':
+          return 'Father';
+        case 'Father':
+          return 'Grand Father';
+        case 'Mother':
+          return 'Grand Mother';
+      }
+    } else if (myRole == 'grand father' || myRole == 'grand mother') {
+      switch (selectedRel) {
+        case 'Wife':
+          return 'Grand Mother';
+        case 'Husband':
+          return 'Grand Father';
+        case 'Son':
+          return (_existingRoleCounts['father'] ?? 0) == 0 ? 'Father' : 'Uncle';
+        case 'Daughter':
+          return (_existingRoleCounts['mother'] ?? 0) == 0 ? 'Mother' : 'Aunt';
+      }
+    }
+    return selectedRel;
+  }
+
+  List<String> get _availableRelationships {
+    if (widget.isEmbeddedSpouse) return ['Wife'];
+    final hg = widget.parentData['Gender']?.toString().trim().toLowerCase();
+    final myRole = (widget.parentData['MemberRole'] ?? '').toString().trim().toLowerCase();
+    final myExistId = (widget.parentData['Existfamilyid'] ?? widget.parentData['existfamilyid'] ?? '').toString().trim();
+    final isAncestorLogin = myExistId.isNotEmpty && (myRole == 'father' || myRole == 'mother' || myRole == 'grand father' || myRole == 'grand mother');
+    final hasSpouse = ((_existingRoleCounts['wife'] ?? 0) + (_existingRoleCounts['husband'] ?? 0)) >= 1;
+    return _relationships.where((r) {
+      if (hg == 'male' && r == 'Husband') return false;
+      if (hg == 'female' && r == 'Wife') return false;
+      if (isAncestorLogin && (r == 'Grand Father' || r == 'Grand Mother' || r == 'Brother' || r == 'Sister')) {
+        return false;
+      }
+      final mapped = (_mapRelationshipToFamilyHead(r) ?? r).trim().toLowerCase();
+      if (mapped == 'father' && (_existingRoleCounts['father'] ?? 0) >= 1) return false;
+      if (mapped == 'mother' && (_existingRoleCounts['mother'] ?? 0) >= 1) return false;
+      if ((mapped == 'wife' || mapped == 'husband') && hasSpouse) return false;
+      if (mapped == 'grand father' && (_existingRoleCounts['grand father'] ?? 0) >= 2) return false;
+      if (mapped == 'grand mother' && (_existingRoleCounts['grand mother'] ?? 0) >= 2) return false;
+      return true;
+    }).toList();
+  }
+
+  String? _getExistingRoleConflict(String? rel) {
+    if (widget.isEmbeddedSpouse) return null;
+    if (rel == null || rel.isEmpty) return null;
+    final mapped = _mapRelationshipToFamilyHead(rel) ?? rel;
+    final r = mapped.trim().toLowerCase();
+    if (r == 'father' && (_existingRoleCounts['father'] ?? 0) >= 1) return 'This family already has a Father.';
+    if (r == 'mother' && (_existingRoleCounts['mother'] ?? 0) >= 1) return 'This family already has a Mother.';
+    if ((r == 'wife' || r == 'husband') && ((_existingRoleCounts['wife'] ?? 0) + (_existingRoleCounts['husband'] ?? 0)) >= 1) {
+      return 'This family already has a Spouse (Wife/Husband).';
+    }
+    if (r == 'grand father' && (_existingRoleCounts['grand father'] ?? 0) >= 2) return 'This family already has 2 Grand Fathers.';
+    if (r == 'grand mother' && (_existingRoleCounts['grand mother'] ?? 0) >= 2) return 'This family already has 2 Grand Mothers.';
+    return null;
+  }
+
+  bool get _isNativeAddressComplete {
+    final hasDist = _selectedDistrict != null && _selectedDistrict!.isNotEmpty;
+    final hasTaluk = _selectedTaluk != null && _selectedTaluk!.isNotEmpty;
+    final hasPanch = _selectedPanchayat != null && _selectedPanchayat!.isNotEmpty;
+    final hasVill = _selectedVillage != null && _selectedVillage!.isNotEmpty;
+    final street = _streetController.text.trim();
+    final hasStreet = street.length >= 4 && RegExp(r'[a-zA-Z]').hasMatch(street);
+    final pin = _pinCodeController.text.trim();
+    final hasPin = pin.length == 6 && RegExp(r'^[0-9]+$').hasMatch(pin) && pin.startsWith('6');
+    return hasDist && hasTaluk && hasPanch && hasVill && hasStreet && hasPin;
+  }
+
+  void _unlockSameAsNativeIfActive() {
+    if (_currSameAsNative && mounted) {
+      setState(() => _currSameAsNative = false);
+    }
+  }
+
+  void _attachNativeUnlockListeners() {
+    String lastStreet = _streetController.text;
+    String lastPin = _pinCodeController.text;
+    _streetController.addListener(() {
+      if (_streetController.text != lastStreet) {
+        lastStreet = _streetController.text;
+        _unlockSameAsNativeIfActive();
+      }
+    });
+    _pinCodeController.addListener(() {
+      if (_pinCodeController.text != lastPin) {
+        lastPin = _pinCodeController.text;
+        _unlockSameAsNativeIfActive();
+      }
+    });
   }
 
   Future<void> _checkExistence(String phone) async {
@@ -220,7 +402,7 @@ class _AddFamilyMemberFormState extends State<AddFamilyMemberForm> {
         headers: {'Content-Type': 'application/json'},
         body: jsonEncode({
           'phone': phone,
-          'family_id': familyId,
+          'family_id': _requiresSeparatePhone ? '' : familyId,
         }),
       );
 
@@ -305,6 +487,14 @@ class _AddFamilyMemberFormState extends State<AddFamilyMemberForm> {
       } catch (_) {}
     }
     setState(() => _selectedMarried = marriedVal);
+    if (_phoneController.text.trim().length == 10) {
+      _checkExistence(_phoneController.text.trim());
+    }
+    if (_phoneController.text.trim().isNotEmpty) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        _phoneFieldKey.currentState?.validate();
+      });
+    }
   }
 
   void _checkChildAgeValidation() {
@@ -455,6 +645,7 @@ class _AddFamilyMemberFormState extends State<AddFamilyMemberForm> {
     _dobController.dispose();
     _valuvuController.dispose();
     _thottamController.dispose();
+    _customKulamController.dispose();
     _educationController.dispose();
     _professionController.dispose();
     _streetController.dispose();
@@ -474,62 +665,51 @@ class _AddFamilyMemberFormState extends State<AddFamilyMemberForm> {
   Widget build(BuildContext context) {
     final isMobile = MediaQuery.of(context).size.width < 800;
 
-    return Dialog(
-      backgroundColor: Colors.transparent,
-      insetPadding: EdgeInsets.symmetric(
-        horizontal: isMobile ? 8 : 24,
-        vertical: isMobile ? 10 : 24,
-      ),
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 1000),
-        child: Container(
-          width: double.infinity,
-          constraints: BoxConstraints(maxHeight: MediaQuery.of(context).size.height * 0.9),
-          decoration: BoxDecoration(
-            color: const Color(0xFFF8F9FA),
-            borderRadius: BorderRadius.circular(20),
+    final formBody = Form(
+      key: _formKey,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _buildSectionTitle(
+            Icons.person_outline,
+            widget.isEmbeddedSpouse ? 'Wife Details (New Family Member)' : 'Family Member Details',
           ),
-          child: Column(
-            children: [
-              // Header
-              _buildHeader(),
-              const Divider(height: 1),
-              // Form
-              Expanded(
-                child: SingleChildScrollView(
-                  controller: _scrollController,
-                  padding: const EdgeInsets.all(24),
-                  child: Form(
-                    key: _formKey,
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        _buildSectionTitle(Icons.person_outline, 'Family Member Details'),
-                        const SizedBox(height: 16),
-                        
-                        _buildResponsiveRow(isMobile, [
-                          _buildDropdownField('Relationship *', _relationships, isMobile, value: _selectedRelationship, 
-                            validator: (v) {
-                              if (v == null || v.isEmpty) return 'Required';
-                              final isMarried = (widget.parentData['Married']?.toString().toLowerCase() == 'yes') || 
-                                                (widget.parentData['married']?.toString().toLowerCase() == 'yes');
-                              final headGender = widget.parentData['Gender']?.toString().toLowerCase();
+          const SizedBox(height: 16),
+          
+          _buildResponsiveRow(isMobile, [
+            _buildDropdownField(
+              'Relationship *',
+              _availableRelationships,
+              isMobile,
+              value: _selectedRelationship, 
+              validator: (v) {
+                if (v == null || v.isEmpty) return 'Required';
+                if (widget.isEmbeddedSpouse) return null;
+                if (_relationshipServerError != null) return _relationshipServerError;
+                final conflict = _getExistingRoleConflict(v);
+                if (conflict != null) return conflict;
+                final isMarried = (widget.parentData['Married']?.toString().toLowerCase() == 'yes') || 
+                                  (widget.parentData['married']?.toString().toLowerCase() == 'yes');
+                final headGender = widget.parentData['Gender']?.toString().toLowerCase();
 
-                              if ((v == 'Wife' || v == 'Husband') && !isMarried) {
-                                return 'Select a different relationship';
+                if ((v == 'Wife' || v == 'Husband') && !isMarried) {
+                  return 'Select a different relationship';
+                }
+                if ((v == 'Son' || v == 'Daughter') && !isMarried) {
+                  return 'Head must be married to add a $v';
+                }
+                if (v == 'Wife' && headGender == 'female') {
+                  return 'Head is Female. Cannot add a Wife.';
+                }
+                if (v == 'Husband' && headGender == 'male') {
+                  return 'Head is Male. Cannot add a Husband.';
+                }
+                return null;
+              },
+              onChanged: widget.isEmbeddedSpouse ? null : (v) {
+                              if (_relationshipServerError != null) {
+                                _relationshipServerError = null;
                               }
-                              if ((v == 'Son' || v == 'Daughter') && !isMarried) {
-                                return 'Head must be married to add a $v';
-                              }
-                              if (v == 'Wife' && headGender == 'female') {
-                                return 'Head is Female. Cannot add a Wife.';
-                              }
-                              if (v == 'Husband' && headGender == 'male') {
-                                return 'Head is Male. Cannot add a Husband.';
-                              }
-                              return null;
-                            },
-                            onChanged: (v) {
                               final isMarried = (widget.parentData['Married']?.toString().toLowerCase() == 'yes') || 
                                                 (widget.parentData['married']?.toString().toLowerCase() == 'yes');
                               final headGender = widget.parentData['Gender']?.toString().toLowerCase();
@@ -567,24 +747,27 @@ class _AddFamilyMemberFormState extends State<AddFamilyMemberForm> {
                                 if (v == 'Wife' || v == 'Husband' || v == 'Father' || v == 'Mother' || v == 'Grand Father' || v == 'Grand Mother' || v == 'Daughter-in-law' || v == 'Son-in-law') {
                                   _selectedMarried = 'Yes';
                                 }
-
-                                if (_isKulamSelectable) {
-                                  if (!oldSelectable || _selectedKulam == 'Poondurai Kaadai') {
-                                    _selectedKulam = null;
-                                  }
-                                } else {
-                                  _selectedKulam = 'Poondurai Kaadai';
-                                }
                               });
                               _checkChildAgeValidation();
+                              if (_phoneController.text.trim().length == 10) {
+                                _checkExistence(_phoneController.text.trim());
+                              }
+                              if (_phoneController.text.trim().isNotEmpty) {
+                                WidgetsBinding.instance.addPostFrameCallback((_) {
+                                  _phoneFieldKey.currentState?.validate();
+                                });
+                              }
                             }
                           ),
                           _buildInputField('Name *', _nameController, isMobile, maxLength: 254),
                           _buildIntlPhoneField('Phone Number *', _phoneController, isMobile, 
                             fieldKey: _phoneFieldKey,
                             validator: (v) {
-                              final val = _phoneController.text;
+                              final val = _phoneController.text.trim();
                               if (val.isEmpty) return 'Required';
+                              if (_isUsingHeadPhone || (_requiresSeparatePhone && _phoneExists)) {
+                                return 'Please enter a separate unique mobile number for this married member';
+                              }
                               if (_phoneExists) return 'Phone number already registered';
                               return null;
                             }
@@ -614,16 +797,26 @@ class _AddFamilyMemberFormState extends State<AddFamilyMemberForm> {
                         _buildResponsiveRow(isMobile, [
                           _buildInputField('Valuvu', _valuvuController, isMobile, maxLength: 254),
                           _buildInputField('Thottam', _thottamController, isMobile, maxLength: 254),
-                          _isKulamSelectable
-                              ? _buildDropdownField(
-                                  'Kulam *', 
-                                  _kulams, 
-                                  isMobile, 
-                                  value: _selectedKulam, 
-                                  onChanged: (v) => setState(() => _selectedKulam = v),
-                                  validator: (v) => (v == null || v.isEmpty) ? 'Required' : null,
-                                )
-                              : _buildInputField('Kulam *', TextEditingController(text: 'Poondurai Kaadai'), isMobile, readOnly: true),
+                          Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              _buildDropdownField(
+                                'Kulam *',
+                                _kulams,
+                                isMobile,
+                                value: _selectedKulam,
+                                onChanged: (v) => setState(() {
+                                  _selectedKulam = v;
+                                  if (v != 'Others') _customKulamController.clear();
+                                }),
+                                validator: (v) => (v == null || v.isEmpty) ? 'Required' : null,
+                              ),
+                              if (_selectedKulam == 'Others') ...[
+                                const SizedBox(height: 10),
+                                _buildInputField('Enter Kulam *', _customKulamController, isMobile, maxLength: 100),
+                              ],
+                            ],
+                          ),
                         ]),
 
                         if (_selectedRelationship == 'Daughter' && _selectedMarried == 'Yes') ...[
@@ -668,20 +861,20 @@ class _AddFamilyMemberFormState extends State<AddFamilyMemberForm> {
                         const SizedBox(height: 16),
                         _buildResponsiveRow(isMobile, [
                            _buildDropdownField('District *', _districts, isMobile, value: _selectedDistrict, onChanged: (v) {
-                             setState(() { _selectedDistrict = v; _selectedTaluk = null; });
+                             setState(() { _selectedDistrict = v; _selectedTaluk = null; if (_currSameAsNative) _currSameAsNative = false; });
                              if (v != null) _fetchTaluks(v);
                            }),
                            _buildDropdownField('Taluk *', _taluks, isMobile, value: _selectedTaluk, onChanged: (v) {
-                             setState(() { _selectedTaluk = v; _selectedPanchayat = null; });
+                             setState(() { _selectedTaluk = v; _selectedPanchayat = null; if (_currSameAsNative) _currSameAsNative = false; });
                              if (v != null) _fetchPanchayats(v);
                            }),
                            _buildDropdownField('Panchayat *', _panchayats, isMobile, value: _selectedPanchayat, onChanged: (v) {
-                             setState(() { _selectedPanchayat = v; _selectedVillage = null; });
+                             setState(() { _selectedPanchayat = v; _selectedVillage = null; if (_currSameAsNative) _currSameAsNative = false; });
                              if (v != null) _fetchVillages(v);
                            }),
                         ]),
                         _buildResponsiveRow(isMobile, [
-                           _buildDropdownField('Village Name *', _villages, isMobile, value: _selectedVillage, onChanged: (v) => setState(() => _selectedVillage = v)),
+                           _buildDropdownField('Village Name *', _villages, isMobile, value: _selectedVillage, onChanged: (v) => setState(() { _selectedVillage = v; if (_currSameAsNative) _currSameAsNative = false; })),
                            _buildInputField('Door No & Street Name *', _streetController, isMobile, maxLength: 254),
                            _buildInputField('Pin Code *', _pinCodeController, isMobile, keyboardType: TextInputType.number, maxLength: 6),
                         ]),
@@ -691,11 +884,7 @@ class _AddFamilyMemberFormState extends State<AddFamilyMemberForm> {
                           Icons.home_outlined, 
                           'Current Address',
                           trailing: _selectedCurrentAddressType == 'Tamil Nadu'
-                            ? TextButton.icon(
-                                onPressed: _copyNativeToCurrent,
-                                icon: const Icon(Icons.copy_all, size: 16, color: const Color(0xFFC5A028)),
-                                label: const Text('Same as Native', style: TextStyle(color: const Color(0xFFC5A028), fontSize: 12, fontWeight: FontWeight.bold)),
-                              )
+                            ? _buildSameAsNativeControl()
                             : null,
                         ),
                         const SizedBox(height: 16),
@@ -705,6 +894,7 @@ class _AddFamilyMemberFormState extends State<AddFamilyMemberForm> {
                             onChanged: (v) {
                               setState(() {
                                 _selectedCurrentAddressType = v;
+                                _currSameAsNative = false;
                                 _selectedCurrDistrict = null;
                                 _selectedCurrTaluk = null;
                                 _selectedCurrPanchayat = null;
@@ -723,25 +913,36 @@ class _AddFamilyMemberFormState extends State<AddFamilyMemberForm> {
                             }),
                         ]),
                         if (_selectedCurrentAddressType == 'Tamil Nadu') ...[
-                          _buildResponsiveRow(isMobile, [
-                            _buildDropdownField('District *', _currDistricts, isMobile, value: _selectedCurrDistrict, onChanged: (v) {
-                              setState(() { _selectedCurrDistrict = v; _selectedCurrTaluk = null; });
-                              if (v != null) _fetchCurrTaluks(v);
-                            }),
-                            _buildDropdownField('Taluk *', _currTaluks, isMobile, value: _selectedCurrTaluk, onChanged: (v) {
-                              setState(() { _selectedCurrTaluk = v; _selectedCurrPanchayat = null; });
-                              if (v != null) _fetchCurrPanchayats(v);
-                            }),
-                            _buildDropdownField('Panchayat *', _currPanchayats, isMobile, value: _selectedCurrPanchayat, onChanged: (v) {
-                              setState(() { _selectedCurrPanchayat = v; _selectedCurrVillage = null; });
-                              if (v != null) _fetchCurrVillages(v);
-                            }),
-                          ]),
-                          _buildResponsiveRow(isMobile, [
-                            _buildDropdownField('Village *', _currVillages, isMobile, value: _selectedCurrVillage, onChanged: (v) => setState(() => _selectedCurrVillage = v)),
-                            _buildInputField('Door No & Street Name *', _currStreetController, isMobile, maxLength: 254),
-                            _buildInputField('Pin Code *', _currPinCodeController, isMobile, keyboardType: TextInputType.number, maxLength: 6),
-                          ]),
+                          AbsorbPointer(
+                            absorbing: _currSameAsNative,
+                            child: Opacity(
+                              opacity: _currSameAsNative ? 0.65 : 1.0,
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  _buildResponsiveRow(isMobile, [
+                                    _buildDropdownField('District *', _currDistricts, isMobile, value: _selectedCurrDistrict, onChanged: (v) {
+                                      setState(() { _selectedCurrDistrict = v; _selectedCurrTaluk = null; });
+                                      if (v != null) _fetchCurrTaluks(v);
+                                    }),
+                                    _buildDropdownField('Taluk *', _currTaluks, isMobile, value: _selectedCurrTaluk, onChanged: (v) {
+                                      setState(() { _selectedCurrTaluk = v; _selectedCurrPanchayat = null; });
+                                      if (v != null) _fetchCurrPanchayats(v);
+                                    }),
+                                    _buildDropdownField('Panchayat *', _currPanchayats, isMobile, value: _selectedCurrPanchayat, onChanged: (v) {
+                                      setState(() { _selectedCurrPanchayat = v; _selectedCurrVillage = null; });
+                                      if (v != null) _fetchCurrVillages(v);
+                                    }),
+                                  ]),
+                                  _buildResponsiveRow(isMobile, [
+                                    _buildDropdownField('Village *', _currVillages, isMobile, value: _selectedCurrVillage, onChanged: (v) => setState(() => _selectedCurrVillage = v)),
+                                    _buildInputField('Door No & Street Name *', _currStreetController, isMobile, maxLength: 254),
+                                    _buildInputField('Pin Code *', _currPinCodeController, isMobile, keyboardType: TextInputType.number, maxLength: 6),
+                                  ]),
+                                ],
+                              ),
+                            ),
+                          ),
                         ] else if (_selectedCurrentAddressType == 'Other State') ...[
                           _buildResponsiveRow(isMobile, [
                             _buildDropdownField('State *', _stateNames, isMobile, value: _selectedCurrState, onChanged: (v) {
@@ -778,18 +979,105 @@ class _AddFamilyMemberFormState extends State<AddFamilyMemberForm> {
                         _buildResponsiveRow(isMobile, [
                           _buildFileUploadField('Passport size photo *', 'member_image'),
                           _buildFileUploadField('Community Certificate', 'community_cert'),
-                          if (!isMobile) const SizedBox(),
-                          if (!isMobile) const SizedBox(),
                         ]),
+                        const SizedBox(height: 12),
+                        Center(
+                          child: Text(
+                            'Note: File Size should be below 2MB. (JPG, JPEG, PNG only)',
+                            style: TextStyle(color: Colors.grey[600], fontSize: 11, fontStyle: FontStyle.italic),
+                          ),
+                        ),
 
                         const SizedBox(height: 16),
-                        _buildAgreement(),
-                        const SizedBox(height: 24),
-                        _buildSubmitButton(),
-                        const SizedBox(height: 24),
+                        if (_showEmbeddedWifeForm) ...[
+                          Container(
+                            padding: const EdgeInsets.all(12),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFFFF8E1),
+                              borderRadius: BorderRadius.circular(8),
+                              border: Border.all(color: const Color(0xFFFFD54F)),
+                            ),
+                            child: Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                const Icon(Icons.info_outline, color: Color(0xFF7D5A00), size: 18),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Text(
+                                    'Marking $_selectedRelationship as married will promote him as a sub-family head (while keeping his position in this family tree). Please ensure he has a separate unique mobile number and fill in his Wife details below to submit both together.',
+                                    style: const TextStyle(fontSize: 12, color: Color(0xFF5D4037)),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(height: 16),
+                          AddFamilyMemberForm(
+                            key: _wifeFormKey,
+                            parentId: widget.parentId,
+                            parentData: widget.parentData,
+                            submitterRole: widget.submitterRole,
+                            preSelectedRelationship: 'Wife',
+                            isEmbeddedSpouse: true,
+                          ),
+                          const SizedBox(height: 16),
+                        ],
+                        if (!widget.isEmbeddedSpouse) ...[
+                          _buildAgreement(),
+                          const SizedBox(height: 24),
+                          _buildSubmitButton(),
+                          const SizedBox(height: 24),
+                        ],
                       ],
                     ),
-                  ),
+                  );
+
+    if (widget.isEmbeddedSpouse) {
+      return Container(
+        width: double.infinity,
+        padding: const EdgeInsets.all(20),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: accentGold.withOpacity(0.5), width: 1.5),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withOpacity(0.04),
+              blurRadius: 8,
+              offset: const Offset(0, 2),
+            ),
+          ],
+        ),
+        child: formBody,
+      );
+    }
+
+    return Dialog(
+      backgroundColor: Colors.transparent,
+      insetPadding: EdgeInsets.symmetric(
+        horizontal: isMobile ? 8 : 24,
+        vertical: isMobile ? 10 : 24,
+      ),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 1000),
+        child: Container(
+          width: double.infinity,
+          constraints: BoxConstraints(maxHeight: MediaQuery.of(context).size.height * 0.9),
+          decoration: BoxDecoration(
+            color: const Color(0xFFF8F9FA),
+            borderRadius: BorderRadius.circular(20),
+          ),
+          child: Column(
+            children: [
+              // Header
+              _buildHeader(),
+              const Divider(height: 1),
+              // Form
+              Expanded(
+                child: SingleChildScrollView(
+                  controller: _scrollController,
+                  padding: const EdgeInsets.all(24),
+                  child: formBody,
                 ),
               ),
             ],
@@ -1016,48 +1304,54 @@ class _AddFamilyMemberFormState extends State<AddFamilyMemberForm> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         _buildLabelText('Gender *', fontSize: 14),
-        Wrap(
-          spacing: 16,
-          runSpacing: 8,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          children: [
-            Row(
-              mainAxisSize: MainAxisSize.min,
+        AbsorbPointer(
+          absorbing: isGenderLocked,
+          child: Opacity(
+            opacity: isGenderLocked ? 0.65 : 1.0,
+            child: Wrap(
+              spacing: 16,
+              runSpacing: 8,
+              crossAxisAlignment: WrapCrossAlignment.center,
               children: [
-                SizedBox(
-                  width: 24,
-                  height: 24,
-                  child: Radio<String>(value: 'Male', groupValue: _selectedGender, onChanged: handleGenderChange, activeColor: primaryBrown, materialTapTargetSize: MaterialTapTargetSize.shrinkWrap, visualDensity: const VisualDensity(horizontal: -4, vertical: -4)),
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    SizedBox(
+                      width: 24,
+                      height: 24,
+                      child: Radio<String>(value: 'Male', groupValue: _selectedGender, onChanged: handleGenderChange, activeColor: primaryBrown, materialTapTargetSize: MaterialTapTargetSize.shrinkWrap, visualDensity: const VisualDensity(horizontal: -4, vertical: -4)),
+                    ),
+                    const SizedBox(width: 6),
+                    const Text('Male'),
+                  ],
                 ),
-                const SizedBox(width: 6),
-                const Text('Male'),
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    SizedBox(
+                      width: 24,
+                      height: 24,
+                      child: Radio<String>(value: 'Female', groupValue: _selectedGender, onChanged: handleGenderChange, activeColor: primaryBrown, materialTapTargetSize: MaterialTapTargetSize.shrinkWrap, visualDensity: const VisualDensity(horizontal: -4, vertical: -4)),
+                    ),
+                    const SizedBox(width: 6),
+                    const Text('Female'),
+                  ],
+                ),
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    SizedBox(
+                      width: 24,
+                      height: 24,
+                      child: Radio<String>(value: 'Other', groupValue: _selectedGender, onChanged: handleGenderChange, activeColor: primaryBrown, materialTapTargetSize: MaterialTapTargetSize.shrinkWrap, visualDensity: const VisualDensity(horizontal: -4, vertical: -4)),
+                    ),
+                    const SizedBox(width: 6),
+                    const Text('Other'),
+                  ],
+                ),
               ],
             ),
-            Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                SizedBox(
-                  width: 24,
-                  height: 24,
-                  child: Radio<String>(value: 'Female', groupValue: _selectedGender, onChanged: handleGenderChange, activeColor: primaryBrown, materialTapTargetSize: MaterialTapTargetSize.shrinkWrap, visualDensity: const VisualDensity(horizontal: -4, vertical: -4)),
-                ),
-                const SizedBox(width: 6),
-                const Text('Female'),
-              ],
-            ),
-            Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                SizedBox(
-                  width: 24,
-                  height: 24,
-                  child: Radio<String>(value: 'Other', groupValue: _selectedGender, onChanged: handleGenderChange, activeColor: primaryBrown, materialTapTargetSize: MaterialTapTargetSize.shrinkWrap, visualDensity: const VisualDensity(horizontal: -4, vertical: -4)),
-                ),
-                const SizedBox(width: 6),
-                const Text('Other'),
-              ],
-            ),
-          ],
+          ),
         ),
       ],
     );
@@ -1102,6 +1396,7 @@ class _AddFamilyMemberFormState extends State<AddFamilyMemberForm> {
           label: '',
           controller: _whatsappController,
           initialCountryCode: _whatsappCountryCode,
+          readOnly: _whatsappSameAsPhone,
           onCountryChanged: (c) {
             setState(() {
               _whatsappCountryCode = c.code;
@@ -1190,6 +1485,66 @@ class _AddFamilyMemberFormState extends State<AddFamilyMemberForm> {
     );
   }
 
+  Widget _buildSameAsNativeControl() {
+    return Opacity(
+      opacity: (_isNativeAddressComplete || _currSameAsNative) ? 1.0 : 0.45,
+      child: InkWell(
+        onTap: () {
+          if (!_isNativeAddressComplete && !_currSameAsNative) {
+            showStatusDialog(
+              context,
+              title: 'Native Address Required',
+              message: 'Please complete all Native Address fields before selecting Same as Native.',
+              type: DialogType.warning,
+            );
+            return;
+          }
+          final nextVal = !_currSameAsNative;
+          setState(() => _currSameAsNative = nextVal);
+          if (nextVal) _copyNativeToCurrent();
+        },
+        borderRadius: BorderRadius.circular(8),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+          decoration: BoxDecoration(
+            border: Border.all(color: _currSameAsNative ? mediumBrown : Colors.grey.shade400),
+            borderRadius: BorderRadius.circular(8),
+            color: _currSameAsNative ? mediumBrown.withOpacity(0.06) : Colors.transparent,
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              SizedBox(
+                width: 20,
+                height: 20,
+                child: Checkbox(
+                  value: _currSameAsNative,
+                  activeColor: mediumBrown,
+                  onChanged: (v) {
+                    if (!_isNativeAddressComplete && !_currSameAsNative) {
+                      showStatusDialog(
+                        context,
+                        title: 'Native Address Required',
+                        message: 'Please complete all Native Address fields before selecting Same as Native.',
+                        type: DialogType.warning,
+                      );
+                      return;
+                    }
+                    final nextVal = v ?? false;
+                    setState(() => _currSameAsNative = nextVal);
+                    if (nextVal) _copyNativeToCurrent();
+                  },
+                ),
+              ),
+              const SizedBox(width: 8),
+              Text('Same as Native', style: TextStyle(color: mediumBrown, fontSize: 12, fontWeight: FontWeight.bold)),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _buildFileUploadField(String label, String type) {
     XFile? file;
     if (type == 'member_image') file = _memberImage;
@@ -1200,12 +1555,42 @@ class _AddFamilyMemberFormState extends State<AddFamilyMemberForm> {
       String fileName = file.name;
       bool isPdf = fileName.toLowerCase().endsWith('.pdf');
       if (isPdf) {
-        previewWidget = const Icon(Icons.picture_as_pdf, color: Colors.red, size: 30);
+        previewWidget = Container(
+          width: 40,
+          height: 40,
+          decoration: BoxDecoration(
+            color: Colors.red.shade50,
+            borderRadius: BorderRadius.circular(6),
+          ),
+          alignment: Alignment.center,
+          child: const Icon(Icons.picture_as_pdf, color: Colors.red, size: 24),
+        );
       } else {
         if (kIsWeb) {
-          previewWidget = ClipRRect(borderRadius: BorderRadius.circular(4), child: Image.network(file.path, width: 40, height: 40, fit: BoxFit.cover, errorBuilder: (c,e,s) => Icon(Icons.image, size: 30, color: mediumBrown)));
+          previewWidget = FutureBuilder<Uint8List>(
+            future: file.readAsBytes(),
+            builder: (context, snapshot) {
+              if (snapshot.hasData) {
+                return ClipRRect(
+                  borderRadius: BorderRadius.circular(4),
+                  child: Image.memory(
+                    snapshot.data!,
+                    width: 40,
+                    height: 40,
+                    fit: BoxFit.cover,
+                    errorBuilder: (c, e, s) => Icon(Icons.image, size: 28, color: mediumBrown),
+                  ),
+                );
+              }
+              return SizedBox(
+                width: 40,
+                height: 40,
+                child: Icon(Icons.image, size: 28, color: mediumBrown),
+              );
+            },
+          );
         } else {
-          previewWidget = ClipRRect(borderRadius: BorderRadius.circular(4), child: Image.file(File(file.path), width: 40, height: 40, fit: BoxFit.cover, errorBuilder: (c,e,s) => Icon(Icons.image, size: 30, color: mediumBrown)));
+          previewWidget = ClipRRect(borderRadius: BorderRadius.circular(4), child: Image.file(File(file.path), width: 40, height: 40, fit: BoxFit.cover, errorBuilder: (c,e,s) => Icon(Icons.image, size: 28, color: mediumBrown)));
         }
       }
     }
@@ -1218,9 +1603,11 @@ class _AddFamilyMemberFormState extends State<AddFamilyMemberForm> {
         _buildLabelText(label, fontSize: 12),
         const SizedBox(height: 8),
         Container(
+          constraints: const BoxConstraints(minHeight: 62),
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
           decoration: BoxDecoration(border: Border.all(color: borderColor), borderRadius: BorderRadius.circular(10), color: Colors.white),
           child: Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
             children: [
               Expanded(
                 child: InkWell(
@@ -1228,8 +1615,13 @@ class _AddFamilyMemberFormState extends State<AddFamilyMemberForm> {
                   borderRadius: BorderRadius.circular(6),
                   child: Row(
                     children: [
-                      previewWidget ?? Icon(Icons.upload_file, size: 18, color: mediumBrown),
-                      const SizedBox(width: 8),
+                      if (previewWidget != null) ...[
+                        previewWidget,
+                        const SizedBox(width: 12),
+                      ] else ...[
+                        Icon(Icons.upload_file, size: 18, color: mediumBrown),
+                        const SizedBox(width: 8),
+                      ],
                       Expanded(
                         child: Text(
                           file?.name ?? AppLocalizations.of(context)?.chooseFile ?? 'Choose file...',
@@ -1248,6 +1640,44 @@ class _AddFamilyMemberFormState extends State<AddFamilyMemberForm> {
               if (file != null) ...[
                 const SizedBox(width: 8),
                 Tooltip(
+                  message: 'Preview',
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(16),
+                    onTap: () => _previewSelectedFile(file!),
+                    child: Container(
+                      width: 30,
+                      height: 30,
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFFFF8E1),
+                        shape: BoxShape.circle,
+                        border: Border.all(color: const Color(0xFFC5A028).withOpacity(0.5)),
+                      ),
+                      child: Icon(Icons.visibility_outlined, color: mediumBrown, size: 16),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 6),
+                Tooltip(
+                  message: 'Download',
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(16),
+                    onTap: () => _downloadSelectedFile(file!),
+                    child: Container(
+                      width: 30,
+                      height: 30,
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        color: Colors.green.shade50,
+                        shape: BoxShape.circle,
+                        border: Border.all(color: Colors.green.shade200),
+                      ),
+                      child: Icon(Icons.download_outlined, color: Colors.green.shade700, size: 16),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 6),
+                Tooltip(
                   message: 'Remove',
                   child: InkWell(
                     borderRadius: BorderRadius.circular(16),
@@ -1258,7 +1688,9 @@ class _AddFamilyMemberFormState extends State<AddFamilyMemberForm> {
                       });
                     },
                     child: Container(
-                      padding: const EdgeInsets.all(5),
+                      width: 30,
+                      height: 30,
+                      alignment: Alignment.center,
                       decoration: BoxDecoration(
                         color: Colors.red.shade50,
                         shape: BoxShape.circle,
@@ -1274,6 +1706,167 @@ class _AddFamilyMemberFormState extends State<AddFamilyMemberForm> {
         ),
       ],
     );
+  }
+
+  String _getMimeType(String filename) {
+    final lower = filename.toLowerCase();
+    if (lower.endsWith('.pdf')) return 'application/pdf';
+    if (lower.endsWith('.png')) return 'image/png';
+    if (lower.endsWith('.webp')) return 'image/webp';
+    if (lower.endsWith('.jpg') || lower.endsWith('.jpeg')) return 'image/jpeg';
+    return 'application/octet-stream';
+  }
+
+  Future<void> _downloadSelectedFile(XFile file) async {
+    try {
+      final bytes = await file.readAsBytes();
+      final mimeType = _getMimeType(file.name);
+      if (kIsWeb) {
+        downloadFileBytes(bytes, file.name, mimeType: mimeType);
+      } else {
+        final savePath = await fp_pkg.FilePicker.saveFile(
+          dialogTitle: 'Save Document',
+          fileName: file.name,
+          bytes: bytes,
+        );
+        if (savePath != null && savePath.isNotEmpty) {
+          await File(savePath).writeAsBytes(bytes);
+        }
+      }
+    } catch (_) {
+      if (mounted) {
+        showStatusDialog(
+          context,
+          title: 'Download Error',
+          message: 'Could not download document.',
+          type: DialogType.error,
+        );
+      }
+    }
+  }
+
+  Future<void> _previewSelectedFile(XFile file) async {
+    try {
+      final bytes = await file.readAsBytes();
+      final isPdf = file.name.toLowerCase().endsWith('.pdf');
+      final sizeLabel = bytes.length >= 1024 * 1024
+          ? '${(bytes.length / (1024 * 1024)).toStringAsFixed(2)} MB'
+          : '${(bytes.length / 1024).toStringAsFixed(1)} KB';
+      if (!mounted) return;
+      await showDialog(
+        context: context,
+        builder: (ctx) => Dialog(
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 640, maxHeight: 640),
+            child: Padding(
+              padding: const EdgeInsets.all(20),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      Icon(
+                        isPdf ? Icons.picture_as_pdf : Icons.image_outlined,
+                        color: isPdf ? Colors.red : const Color(0xFFC5A028),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          file.name,
+                          style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: mediumBrown),
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                      IconButton(
+                        icon: const Icon(Icons.close, color: Colors.grey),
+                        onPressed: () => Navigator.pop(ctx),
+                      ),
+                    ],
+                  ),
+                  const Divider(height: 20),
+                  if (isPdf)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 28, horizontal: 16),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Icon(Icons.picture_as_pdf, size: 64, color: Colors.red),
+                          const SizedBox(height: 12),
+                          Text(
+                            file.name,
+                            style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+                            textAlign: TextAlign.center,
+                          ),
+                          const SizedBox(height: 6),
+                          Text('PDF Document • $sizeLabel', style: TextStyle(fontSize: 13, color: Colors.grey[600])),
+                          if (kIsWeb) ...[
+                            const SizedBox(height: 18),
+                            ElevatedButton.icon(
+                              onPressed: () => openFileBytesInNewTab(bytes, mimeType: 'application/pdf'),
+                              icon: const Icon(Icons.open_in_new, size: 18),
+                              label: const Text('Open PDF'),
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: mediumBrown,
+                                foregroundColor: Colors.white,
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                    )
+                  else
+                    Flexible(
+                      child: Container(
+                        decoration: BoxDecoration(
+                          color: Colors.grey.shade100,
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: ClipRRect(
+                          borderRadius: BorderRadius.circular(10),
+                          child: InteractiveViewer(
+                            child: Image.memory(bytes, fit: BoxFit.contain),
+                          ),
+                        ),
+                      ),
+                    ),
+                  const SizedBox(height: 16),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.end,
+                    children: [
+                      OutlinedButton.icon(
+                        onPressed: () => _downloadSelectedFile(file),
+                        icon: const Icon(Icons.download_outlined, size: 18),
+                        label: const Text('Download'),
+                      ),
+                      const SizedBox(width: 10),
+                      ElevatedButton(
+                        onPressed: () => Navigator.pop(ctx),
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: mediumBrown,
+                          foregroundColor: Colors.white,
+                        ),
+                        child: const Text('Close'),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+    } catch (_) {
+      if (mounted) {
+        showStatusDialog(
+          context,
+          title: 'Preview Error',
+          message: 'Could not preview document.',
+          type: DialogType.error,
+        );
+      }
+    }
   }
 
   Future<void> _handleFamilyMemberFileTap(String type, bool isPassport) async {
@@ -1352,6 +1945,18 @@ class _AddFamilyMemberFormState extends State<AddFamilyMemberForm> {
                               title: isTamil ? 'புகைப்படம் எடுக்க' : 'Take Photo',
                             );
                             if (captured != null && mounted) {
+                              final length = await captured.length();
+                              if (length > 2 * 1024 * 1024) {
+                                if (mounted) {
+                                  showStatusDialog(
+                                    context,
+                                    title: 'Validation Error',
+                                    message: 'File size exceeds the allowed limit of 2 MB.',
+                                    type: DialogType.error,
+                                  );
+                                }
+                                return;
+                              }
                               setState(() => _memberImage = captured);
                             }
                           } else {
@@ -1365,12 +1970,12 @@ class _AddFamilyMemberFormState extends State<AddFamilyMemberForm> {
                               );
                               if (picked != null) {
                                 final length = await picked.length();
-                                if (length > 5 * 1024 * 1024) {
+                                if (length > 2 * 1024 * 1024) {
                                   if (mounted) {
                                     showStatusDialog(
                                       context,
                                       title: 'Validation Error',
-                                      message: 'File size exceeds the allowed limit of 5 MB.',
+                                      message: 'File size exceeds the allowed limit of 2 MB.',
                                       type: DialogType.error,
                                     );
                                   }
@@ -1448,12 +2053,12 @@ class _AddFamilyMemberFormState extends State<AddFamilyMemberForm> {
         }
         return;
       }
-      if (file.size > 5 * 1024 * 1024) {
+      if (file.size > 2 * 1024 * 1024) {
         if (mounted) {
           showStatusDialog(
             context,
             title: 'Validation Error',
-            message: 'File size exceeds the allowed limit of 5 MB.',
+            message: 'File size exceeds the allowed limit of 2 MB.',
             type: DialogType.error,
           );
         }
@@ -1496,9 +2101,203 @@ class _AddFamilyMemberFormState extends State<AddFamilyMemberForm> {
     );
   }
 
-  Future<void> _submit() async {
-    if (!_formKey.currentState!.validate() || _phoneExists) {
+  void scrollToFirstError() {
+    BuildContext? firstErrorCtx;
+    void findError(Element element) {
+      if (firstErrorCtx != null) return;
+      if (element is StatefulElement && element.state is FormFieldState) {
+        final fieldState = element.state as FormFieldState;
+        if (fieldState.hasError) {
+          firstErrorCtx = element;
+          return;
+        }
+      }
+      element.visitChildren(findError);
+    }
+
+    final formCtx = _formKey.currentContext;
+    if (formCtx is Element) {
+      formCtx.visitChildren(findError);
+    }
+
+    if (firstErrorCtx != null) {
+      Scrollable.ensureVisible(
+        firstErrorCtx!,
+        duration: const Duration(milliseconds: 350),
+        curve: Curves.easeInOut,
+        alignment: 0.2,
+      );
+    } else if (_scrollController.hasClients) {
       _scrollController.animateTo(0, duration: const Duration(milliseconds: 300), curve: Curves.easeInOut);
+    }
+  }
+
+  bool validateEmbeddedForm() {
+    if (!_formKey.currentState!.validate() || _phoneExists) {
+      scrollToFirstError();
+      return false;
+    }
+    if (_dobController.text.isNotEmpty) {
+      try {
+        DateTime? dob;
+        final parts = _dobController.text.split('-');
+        if (parts.length == 3) {
+          if (parts[0].length == 4) {
+            dob = DateTime.parse(_dobController.text);
+          } else if (parts[2].length == 4) {
+            dob = DateTime.parse("${parts[2]}-${parts[1]}-${parts[0]}");
+          }
+        }
+        if (dob != null) {
+          int age = DateTime.now().year - dob.year;
+          if (DateTime.now().month < dob.month || (DateTime.now().month == dob.month && DateTime.now().day < dob.day)) {
+            age--;
+          }
+          if (age < 18) {
+            showStatusDialog(context, title: 'Validation Error', message: 'Wife must be at least 18 years old.', type: DialogType.error);
+            return false;
+          }
+        }
+      } catch (_) {}
+    }
+    if (_memberImage == null) {
+      showStatusDialog(context, title: 'Missing Documents', message: 'Please upload Wife\'s passport size photo.', type: DialogType.warning);
+      return false;
+    }
+    return true;
+  }
+
+  Future<http.MultipartRequest> _buildMultipartRequest({String? overrideFamilyId, String? overrideRelationship}) async {
+    final request = http.MultipartRequest('POST', Uri.parse(ApiConfig.register));
+
+    request.fields['name'] = _nameController.text;
+    request.fields['phone'] = _phoneController.text;
+    request.fields['whatsapp'] = _whatsappController.text;
+
+    final phoneCountry = countries.firstWhere((c) => c.code == _phoneCountryCode, orElse: () => countries.firstWhere((c) => c.code == 'IN'));
+    request.fields['mobile_country_code'] = '+${phoneCountry.dialCode}';
+
+    final whatsappCountry = countries.firstWhere((c) => c.code == _whatsappCountryCode, orElse: () => countries.firstWhere((c) => c.code == 'IN'));
+    request.fields['whatsapp_country_code'] = '+${whatsappCountry.dialCode}';
+
+    request.fields['dob'] = _dobController.text.contains('-') ? _dobController.text.split('-').reversed.join('-') : _dobController.text;
+    request.fields['gender'] = _selectedGender ?? '';
+    request.fields['blood_group'] = _selectedBloodGroup ?? '';
+    request.fields['email'] = _emailController.text;
+    request.fields['married'] = _selectedMarried ?? '';
+    request.fields['valuvu'] = _valuvuController.text;
+    request.fields['thottam'] = _thottamController.text;
+    request.fields['kulam'] = _selectedKulam == 'Others'
+        ? _customKulamController.text.trim()
+        : (_selectedKulam ?? 'Poondurai Kaadai');
+    request.fields['education'] = _selectedEducation == 'Others' ? _educationController.text : (_selectedEducation ?? '');
+    request.fields['profession'] = _selectedProfession == 'Others' ? _professionController.text : (_selectedProfession ?? '');
+
+    if (overrideRelationship != null) {
+      request.fields['relationship'] = overrideRelationship;
+    } else {
+      final rawRel = _selectedRelationship == 'Other' ? _otherRelationshipController.text.trim() : (_selectedRelationship ?? '');
+      request.fields['relationship'] = _selectedRelationship == 'Other' ? rawRel : (_mapRelationshipToFamilyHead(rawRel) ?? rawRel);
+    }
+
+    if (overrideFamilyId != null) {
+      request.fields['family_id'] = overrideFamilyId;
+    } else {
+      final existId = widget.parentData['Existfamilyid'] ?? widget.parentData['existfamilyid'];
+      final fmId = widget.parentData['Familymembershipid'] ?? widget.parentData['familymembershipid'];
+      request.fields['family_id'] = (existId != null && existId.toString().trim().isNotEmpty)
+          ? existId.toString().trim()
+          : (fmId?.toString().trim() ?? '');
+    }
+
+    if (_selectedRelationship == 'Daughter' && _selectedMarried == 'Yes') {
+      request.fields['husband_name'] = _husbandNameController.text;
+      request.fields['husband_dob'] = _husbandDobController.text;
+      request.fields['husband_mobile'] = _husbandMobileController.text;
+      request.fields['husband_kulam'] = _selectedHusbandKulam ?? '';
+    }
+
+    request.fields['state_id'] = '31';
+    request.fields['state'] = 'Tamil Nadu';
+    request.fields['district'] = _selectedDistrict ?? '';
+    request.fields['taluk'] = _selectedTaluk ?? '';
+    request.fields['panchayat'] = _selectedPanchayat ?? '';
+    request.fields['village'] = _selectedVillage ?? '';
+    String fullStreet = _streetController.text.trim();
+    String doorNo = '';
+    String streetName = fullStreet;
+    if (fullStreet.contains(',')) {
+      int commaIndex = fullStreet.indexOf(',');
+      doorNo = fullStreet.substring(0, commaIndex).trim();
+      streetName = fullStreet.substring(commaIndex + 1).trim();
+    }
+    request.fields['street'] = streetName;
+    request.fields['door_no'] = doorNo;
+    request.fields['pincode'] = _pinCodeController.text;
+
+    request.fields['cur_address_type'] = _selectedCurrentAddressType == 'Tamil Nadu' ? 'TamilNadu' : (_selectedCurrentAddressType == 'Other State' ? 'OtherState' : 'NRI');
+    request.fields['cur_state'] = _selectedCurrState ?? '';
+    request.fields['cur_district'] = _selectedCurrDistrict ?? '';
+    request.fields['cur_taluk'] = _selectedCurrTaluk ?? '';
+    request.fields['cur_panchayat'] = _selectedCurrPanchayat ?? '';
+    request.fields['cur_village'] = _selectedCurrVillage ?? '';
+
+    String fullCurStreet = _currStreetController.text.trim();
+    String curDoorNo = '';
+    String curStreetName = fullCurStreet;
+    if (fullCurStreet.contains(',')) {
+      int commaIndex = fullCurStreet.indexOf(',');
+      curDoorNo = fullCurStreet.substring(0, commaIndex).trim();
+      curStreetName = fullCurStreet.substring(commaIndex + 1).trim();
+    }
+    request.fields['cur_street'] = curStreetName;
+    request.fields['cur_door_no'] = curDoorNo;
+    request.fields['cur_pincode'] = _currPinCodeController.text;
+    request.fields['cur_state'] = _selectedCurrentAddressType == 'Tamil Nadu' ? 'Tamil Nadu' : (_selectedCurrState ?? '');
+    request.fields['nri_country'] = _selectedCountry ?? '';
+    request.fields['nri_state'] = _selectedCurrState ?? '';
+    request.fields['nri_city'] = _selectedCurrCity ?? '';
+    request.fields['nri_zip'] = _currPinCodeController.text;
+    request.fields['nri_full_address'] = _currFullAddressController.text;
+    request.fields['submitter_role'] = widget.submitterRole.toString();
+
+    Future<http.MultipartFile> toMultipart(XFile file, String field) async {
+      if (kIsWeb) return http.MultipartFile.fromBytes(field, await file.readAsBytes(), filename: file.name);
+      return http.MultipartFile.fromPath(field, file.path);
+    }
+
+    request.files.add(await toMultipart(_memberImage!, 'member_image'));
+    if (_communityCert != null) {
+      request.files.add(await toMultipart(_communityCert!, 'community_cert'));
+    }
+    return request;
+  }
+
+  Future<String?> submitEmbeddedSpouse(String husbandFamilyId) async {
+    try {
+      final request = await _buildMultipartRequest(
+        overrideFamilyId: husbandFamilyId,
+        overrideRelationship: 'Wife',
+      );
+      final response = await http.Response.fromStream(await request.send());
+      if (response.statusCode == 200) {
+        return null;
+      }
+      String errorMsg = 'Failed to add Wife details';
+      try {
+        final errorData = jsonDecode(response.body);
+        errorMsg = errorData['detail'] ?? errorMsg;
+      } catch (_) {}
+      return errorMsg;
+    } catch (e) {
+      return e.toString().replaceFirst('Exception: ', '');
+    }
+  }
+
+  Future<void> _submit() async {
+    if (!_formKey.currentState!.validate() || _phoneExists || _isUsingHeadPhone) {
+      _phoneFieldKey.currentState?.validate();
+      scrollToFirstError();
       return;
     }
     if ((_selectedRelationship == 'Son' || _selectedRelationship == 'Daughter') && _dobController.text.isNotEmpty) {
@@ -1549,107 +2348,88 @@ class _AddFamilyMemberFormState extends State<AddFamilyMemberForm> {
       }
     }
 
+    // Relative age / generation check against Family Head DOB
+    final headDobStr = (widget.parentData['Dob'] ?? widget.parentData['dob'] ?? '').toString().trim();
+    if (_dobController.text.isNotEmpty && headDobStr.isNotEmpty && _selectedRelationship != null) {
+      int? parseAge(String s) {
+        final parts = s.split('-');
+        DateTime? dt;
+        if (parts.length == 3) {
+          if (parts[0].length == 4) dt = DateTime.tryParse(s);
+          else if (parts[2].length == 4) dt = DateTime.tryParse("${parts[2]}-${parts[1]}-${parts[0]}");
+        }
+        if (dt == null) return null;
+        int a = DateTime.now().year - dt.year;
+        if (DateTime.now().month < dt.month || (DateTime.now().month == dt.month && DateTime.now().day < dt.day)) a--;
+        return a;
+      }
+
+      final memberAge = parseAge(_dobController.text);
+      final headAge = parseAge(headDobStr);
+      if (memberAge != null && headAge != null) {
+        final rel = _selectedRelationship!.trim();
+        if ((rel == 'Father' || rel == 'Mother') && memberAge < headAge + 15) {
+          showStatusDialog(context, title: 'Validation Error', message: '$rel must be at least 15 years older than the Family Head (Age $headAge).', type: DialogType.error);
+          return;
+        }
+        if ((rel == 'Grand Father' || rel == 'Grand Mother') && memberAge < headAge + 30) {
+          showStatusDialog(context, title: 'Validation Error', message: '$rel must be at least 30 years older than the Family Head (Age $headAge).', type: DialogType.error);
+          return;
+        }
+        if ((rel == 'Son' || rel == 'Daughter') && memberAge > headAge - 15) {
+          showStatusDialog(context, title: 'Validation Error', message: '$rel must be at least 15 years younger than the Family Head (Age $headAge).', type: DialogType.error);
+          return;
+        }
+      }
+    }
+
     if (_memberImage == null) {
       showStatusDialog(context, title: 'Missing Documents', message: 'Please upload all required documents.', type: DialogType.warning);
       return;
     }
 
+    if (_showEmbeddedWifeForm) {
+      final wifeValid = _wifeFormKey.currentState?.validateEmbeddedForm() ?? false;
+      if (!wifeValid) return;
+    }
+
     setState(() => _isSaving = true);
     try {
-      final request = http.MultipartRequest('POST', Uri.parse(ApiConfig.register));
-      
-      request.fields['name'] = _nameController.text;
-      request.fields['phone'] = _phoneController.text;
-      request.fields['whatsapp'] = _whatsappController.text;
-      
-      final phoneCountry = countries.firstWhere((c) => c.code == _phoneCountryCode, orElse: () => countries.firstWhere((c) => c.code == 'IN'));
-      request.fields['mobile_country_code'] = '+${phoneCountry.dialCode}';
-      
-      final whatsappCountry = countries.firstWhere((c) => c.code == _whatsappCountryCode, orElse: () => countries.firstWhere((c) => c.code == 'IN'));
-      request.fields['whatsapp_country_code'] = '+${whatsappCountry.dialCode}';
-
-      request.fields['dob'] = _dobController.text.contains('-') ? _dobController.text.split('-').reversed.join('-') : _dobController.text;
-      request.fields['gender'] = _selectedGender ?? '';
-      request.fields['blood_group'] = _selectedBloodGroup ?? '';
-      request.fields['email'] = _emailController.text;
-      request.fields['married'] = _selectedMarried ?? '';
-      request.fields['valuvu'] = _valuvuController.text;
-      request.fields['thottam'] = _thottamController.text;
-      request.fields['kulam'] = _isKulamSelectable ? (_selectedKulam ?? 'Poondurai Kaadai') : 'Poondurai Kaadai';
-      request.fields['education'] = _selectedEducation == 'Others' ? _educationController.text : (_selectedEducation ?? '');
-      request.fields['profession'] = _selectedProfession == 'Others' ? _professionController.text : (_selectedProfession ?? '');
-      request.fields['relationship'] = _selectedRelationship == 'Other' ? _otherRelationshipController.text : (_selectedRelationship ?? '');
-      final existId = widget.parentData['Existfamilyid'] ?? widget.parentData['existfamilyid'];
-      final fmId = widget.parentData['Familymembershipid'] ?? widget.parentData['familymembershipid'];
-      request.fields['family_id'] = (existId != null && existId.toString().trim().isNotEmpty)
-          ? existId.toString().trim()
-          : (fmId?.toString().trim() ?? '');
-      
-      if (_selectedRelationship == 'Daughter' && _selectedMarried == 'Yes') {
-        request.fields['husband_name'] = _husbandNameController.text;
-        request.fields['husband_dob'] = _husbandDobController.text;
-        request.fields['husband_mobile'] = _husbandMobileController.text;
-        request.fields['husband_kulam'] = _selectedHusbandKulam ?? '';
-      }
-      
-      request.fields['state_id'] = '31';
-      request.fields['state'] = 'Tamil Nadu';
-      request.fields['district'] = _selectedDistrict ?? '';
-      request.fields['taluk'] = _selectedTaluk ?? '';
-      request.fields['panchayat'] = _selectedPanchayat ?? '';
-      request.fields['village'] = _selectedVillage ?? '';
-      // Split native street by comma
-      String fullStreet = _streetController.text.trim();
-      String doorNo = '';
-      String streetName = fullStreet;
-      if (fullStreet.contains(',')) {
-        int commaIndex = fullStreet.indexOf(',');
-        doorNo = fullStreet.substring(0, commaIndex).trim();
-        streetName = fullStreet.substring(commaIndex + 1).trim();
-      }
-      request.fields['street'] = streetName;
-      request.fields['door_no'] = doorNo;
-      request.fields['pincode'] = _pinCodeController.text;
-
-      request.fields['cur_address_type'] = _selectedCurrentAddressType == 'Tamil Nadu' ? 'TamilNadu' : (_selectedCurrentAddressType == 'Other State' ? 'OtherState' : 'NRI');
-      request.fields['cur_state'] = _selectedCurrState ?? '';
-      request.fields['cur_district'] = _selectedCurrDistrict ?? '';
-      request.fields['cur_taluk'] = _selectedCurrTaluk ?? '';
-      request.fields['cur_panchayat'] = _selectedCurrPanchayat ?? '';
-      request.fields['cur_village'] = _selectedCurrVillage ?? '';
-      
-      // Split current street by comma
-      String fullCurStreet = _currStreetController.text.trim();
-      String curDoorNo = '';
-      String curStreetName = fullCurStreet;
-      if (fullCurStreet.contains(',')) {
-        int commaIndex = fullCurStreet.indexOf(',');
-        curDoorNo = fullCurStreet.substring(0, commaIndex).trim();
-        curStreetName = fullCurStreet.substring(commaIndex + 1).trim();
-      }
-      request.fields['cur_street'] = curStreetName;
-      request.fields['cur_door_no'] = curDoorNo;
-      request.fields['cur_pincode'] = _currPinCodeController.text;
-      request.fields['cur_state'] = _selectedCurrentAddressType == 'Tamil Nadu' ? 'Tamil Nadu' : (_selectedCurrState ?? '');
-      request.fields['nri_country'] = _selectedCountry ?? '';
-      request.fields['nri_state'] = _selectedCurrState ?? '';
-      request.fields['nri_city'] = _selectedCurrCity ?? '';
-      request.fields['nri_zip'] = _currPinCodeController.text;
-      request.fields['nri_full_address'] = _currFullAddressController.text;
-      request.fields['submitter_role'] = widget.submitterRole.toString();
-
-      Future<http.MultipartFile> toMultipart(XFile file, String field) async {
-        if (kIsWeb) return http.MultipartFile.fromBytes(field, await file.readAsBytes(), filename: file.name);
-        return http.MultipartFile.fromPath(field, file.path);
-      }
-
-      request.files.add(await toMultipart(_memberImage!, 'member_image'));
-      if (_communityCert != null) {
-        request.files.add(await toMultipart(_communityCert!, 'community_cert'));
-      }
+      final request = await _buildMultipartRequest();
 
       final response = await http.Response.fromStream(await request.send());
       if (response.statusCode == 200) {
+        if (_showEmbeddedWifeForm) {
+          String newHusbandFmid = '';
+          try {
+            final respData = jsonDecode(response.body);
+            newHusbandFmid = (respData['member_id'] ?? '').toString().trim();
+          } catch (_) {}
+
+          if (newHusbandFmid.isNotEmpty) {
+            final wifeErr = await _wifeFormKey.currentState?.submitEmbeddedSpouse(newHusbandFmid);
+            if (mounted) {
+              if (wifeErr != null) {
+                showStatusDialog(
+                  context,
+                  title: 'Partial Success',
+                  message: '$_selectedRelationship was added (ID: $newHusbandFmid), but adding Wife failed: $wifeErr',
+                  type: DialogType.warning,
+                ).then((_) {
+                  if (mounted) Navigator.pop(context, true);
+                });
+              } else {
+                String successMsg = widget.submitterRole != 3
+                    ? '$_selectedRelationship and Wife added and verified successfully.'
+                    : '$_selectedRelationship and Wife added successfully and sent for approval.';
+                showStatusDialog(context, title: 'Success', message: successMsg, type: DialogType.success).then((_) {
+                  if (mounted) Navigator.pop(context, true);
+                });
+              }
+            }
+            return;
+          }
+        }
         if (mounted) {
            String successMsg = widget.submitterRole != 3 
               ? 'Family member added and verified successfully.' 
@@ -1669,7 +2449,34 @@ class _AddFamilyMemberFormState extends State<AddFamilyMemberForm> {
            setState(() => _phoneExists = true);
            _phoneFieldKey.currentState?.validate();
          } else {
-           if (mounted) showStatusDialog(context, title: 'Error', message: errorMsg, type: DialogType.error);
+           final lower = errorMsg.toLowerCase();
+           final isRelErr = lower.contains('spouse') ||
+               lower.contains('wife') ||
+               lower.contains('husband') ||
+               lower.contains('father') ||
+               lower.contains('mother') ||
+               lower.contains('relationship');
+           if (isRelErr) {
+             setState(() => _relationshipServerError = errorMsg);
+             WidgetsBinding.instance.addPostFrameCallback((_) {
+               _formKey.currentState?.validate();
+             });
+           }
+           if (mounted) {
+             showStatusDialog(
+               context,
+               title: 'Error',
+               message: errorMsg,
+               type: DialogType.error,
+               onOk: isRelErr
+                   ? () {
+                       if (_scrollController.hasClients) {
+                         _scrollController.animateTo(0, duration: const Duration(milliseconds: 300), curve: Curves.easeInOut);
+                       }
+                     }
+                   : null,
+             );
+           }
          }
       }
     } catch (e) {

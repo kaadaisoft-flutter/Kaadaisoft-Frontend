@@ -46,7 +46,6 @@ class _ProfessionalsContentState extends State<ProfessionalsContent> {
     _selectedCategory = widget.initialCategory;
     if (widget.globalSearchQuery != null && widget.globalSearchQuery!.isNotEmpty) {
       _searchQuery = widget.globalSearchQuery!;
-      _searchController.text = widget.globalSearchQuery!;
     }
     _fetchProfessionals();
   }
@@ -60,10 +59,8 @@ class _ProfessionalsContentState extends State<ProfessionalsContent> {
       shouldRefetch = true;
     }
     if (widget.globalSearchQuery != oldWidget.globalSearchQuery &&
-        widget.globalSearchQuery != null &&
-        widget.globalSearchQuery != _searchQuery) {
+        widget.globalSearchQuery != null) {
       _searchQuery = widget.globalSearchQuery!;
-      _searchController.text = widget.globalSearchQuery!;
       shouldRefetch = true;
     }
     if (shouldRefetch) {

@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 
@@ -33,6 +34,7 @@ import '../widgets/camera_capture_dialog.dart';
 import '../widgets/update_member_role_dialog.dart';
 
 import '../../utils/api_config.dart';
+import '../../utils/download_helper.dart';
 
 
 
@@ -71,6 +73,7 @@ class _UpdateDetailsContentState extends State<UpdateDetailsContent> {
   bool _isSaving = false;
 
   bool _whatsappSameAsPhone = false;
+  bool _currSameAsNative = false;
 
   bool _isPrivilege = false;
 
@@ -84,6 +87,11 @@ class _UpdateDetailsContentState extends State<UpdateDetailsContent> {
   TextEditingController _nameCtrl = TextEditingController();
 
   TextEditingController _phoneCtrl = TextEditingController();
+  final GlobalKey<FormFieldState> _phoneFieldKey = GlobalKey<FormFieldState>();
+  final FocusNode _phoneFocusNode = FocusNode();
+  String? _phoneServerError;
+  String? _lastPhoneErrorValue;
+  String _lastCheckedPhone = '';
 
   TextEditingController _whatsappCtrl = TextEditingController();
 
@@ -101,6 +109,7 @@ class _UpdateDetailsContentState extends State<UpdateDetailsContent> {
 
   TextEditingController _pincodeCtrl = TextEditingController();
 
+  TextEditingController _educationCtrl = TextEditingController();
   TextEditingController _professionCtrl = TextEditingController();
 
 
@@ -121,6 +130,22 @@ class _UpdateDetailsContentState extends State<UpdateDetailsContent> {
 
   TextEditingController _curVillageCtrl = TextEditingController();
 
+  final TextEditingController _manualDistrictCtrl = TextEditingController();
+
+  final TextEditingController _manualTalukCtrl = TextEditingController();
+
+  final TextEditingController _manualPanchayatCtrl = TextEditingController();
+
+  final TextEditingController _manualVillageCtrl = TextEditingController();
+
+  final TextEditingController _manualCurrDistrictCtrl = TextEditingController();
+
+  final TextEditingController _manualCurrTalukCtrl = TextEditingController();
+
+  final TextEditingController _manualCurrPanchayatCtrl = TextEditingController();
+
+  final TextEditingController _manualCurrVillageCtrl = TextEditingController();
+
   TextEditingController _nriZipCtrl = TextEditingController();
 
   TextEditingController _nriFullAddressCtrl = TextEditingController();
@@ -130,6 +155,10 @@ class _UpdateDetailsContentState extends State<UpdateDetailsContent> {
   TextEditingController _nriStateCtrl = TextEditingController();
 
   TextEditingController _nriCityCtrl = TextEditingController();
+
+  final TextEditingController _manualCurStateCtrl = TextEditingController();
+
+  List<String> _withOthers(List<String> items) => [...items.where((e) => e != 'Others'), 'Others'];
 
 
 
@@ -274,11 +303,13 @@ class _UpdateDetailsContentState extends State<UpdateDetailsContent> {
 
       _dobCtrl.text.trim(), _valuvuCtrl.text.trim(), _thottamCtrl.text.trim(),
 
-      _streetCtrl.text.trim(), _pincodeCtrl.text.trim(), _professionCtrl.text.trim(),
+      _streetCtrl.text.trim(), _pincodeCtrl.text.trim(), _educationCtrl.text.trim(), _professionCtrl.text.trim(),
 
       _curStreetCtrl.text.trim(), _curPincodeCtrl.text.trim(), _curTalukCtrl.text.trim(),
 
       _curPanchayatCtrl.text.trim(), _curVillageCtrl.text.trim(), _nriZipCtrl.text.trim(),
+      _manualDistrictCtrl.text.trim(), _manualTalukCtrl.text.trim(), _manualPanchayatCtrl.text.trim(), _manualVillageCtrl.text.trim(),
+      _manualCurrDistrictCtrl.text.trim(), _manualCurrTalukCtrl.text.trim(), _manualCurrPanchayatCtrl.text.trim(), _manualCurrVillageCtrl.text.trim(),
 
       _nriFullAddressCtrl.text.trim(), _nriCountryCtrl.text.trim(), _nriStateCtrl.text.trim(),
 
@@ -409,6 +440,23 @@ class _UpdateDetailsContentState extends State<UpdateDetailsContent> {
     _nameCtrl = TextEditingController(text: d['Name'] ?? '');
 
     _phoneCtrl = TextEditingController(text: d['Phonenumber']?.toString() ?? '');
+    _lastCheckedPhone = _phoneCtrl.text.trim();
+    _phoneCtrl.addListener(() {
+      final currentPhone = _phoneCtrl.text.trim();
+      if (_phoneServerError != null && currentPhone != _lastPhoneErrorValue) {
+        setState(() {
+          _phoneServerError = null;
+          _lastPhoneErrorValue = null;
+        });
+        _phoneFieldKey.currentState?.validate();
+      }
+      if (currentPhone.length == 10 && currentPhone != _lastCheckedPhone) {
+        _lastCheckedPhone = currentPhone;
+        _checkPhoneExistence(currentPhone);
+      } else if (currentPhone.length < 10) {
+        _lastCheckedPhone = '';
+      }
+    });
 
     _whatsappCtrl = TextEditingController(text: d['Whatsappnumber']?.toString() ?? '');
 
@@ -417,6 +465,12 @@ class _UpdateDetailsContentState extends State<UpdateDetailsContent> {
       _whatsappSameAsPhone = true;
 
     }
+
+    _phoneCtrl.addListener(() {
+      if (_whatsappSameAsPhone && _whatsappCtrl.text != _phoneCtrl.text) {
+        _whatsappCtrl.text = _phoneCtrl.text;
+      }
+    });
 
     _emailCtrl = TextEditingController(text: d['Email'] ?? '');
 
@@ -472,7 +526,10 @@ class _UpdateDetailsContentState extends State<UpdateDetailsContent> {
 
     _pincodeCtrl = TextEditingController(text: d['Pincode']?.toString() ?? '');
 
-    _professionCtrl = TextEditingController(text: d['Profession'] ?? '');
+    _attachNativeUnlockListeners();
+
+    _educationCtrl = TextEditingController();
+    _professionCtrl = TextEditingController();
 
 
 
@@ -592,9 +649,23 @@ class _UpdateDetailsContentState extends State<UpdateDetailsContent> {
 
 
 
-    _education = d['Education'];
+    final rawEdu = (d['Education']?.toString() ?? '').trim();
+    if (rawEdu.isNotEmpty && !_educations.any((e) => e.toLowerCase() == rawEdu.toLowerCase())) {
+      _education = 'Others';
+      _educationCtrl = TextEditingController(text: rawEdu);
+    } else {
+      _education = rawEdu.isEmpty ? null : rawEdu;
+      _educationCtrl = TextEditingController();
+    }
 
-    _profession = d['Profession'];
+    final rawProf = (d['Profession']?.toString() ?? '').trim();
+    if (rawProf.isNotEmpty && !_professions.any((p) => p.toLowerCase() == rawProf.toLowerCase())) {
+      _profession = 'Others';
+      _professionCtrl = TextEditingController(text: rawProf);
+    } else {
+      _profession = rawProf.isEmpty ? null : rawProf;
+      _professionCtrl = TextEditingController();
+    }
 
     if ((_profession == null || _profession!.isEmpty) && _education != null) {
 
@@ -808,6 +879,7 @@ class _UpdateDetailsContentState extends State<UpdateDetailsContent> {
   void dispose() {
 
     _scrollController.dispose();
+    _phoneFocusNode.dispose();
 
     final ctrls = [
 
@@ -815,13 +887,15 @@ class _UpdateDetailsContentState extends State<UpdateDetailsContent> {
 
       _valuvuCtrl, _thottamCtrl, _streetCtrl, 
 
-      _doorNoCtrl, _pincodeCtrl, _professionCtrl, 
+      _doorNoCtrl, _pincodeCtrl, _educationCtrl, _professionCtrl, 
 
       _curStreetCtrl, _curDoorNoCtrl, _curPincodeCtrl, 
 
-      _curTalukCtrl, _curPanchayatCtrl, _curVillageCtrl, _nriZipCtrl, 
+      _curTalukCtrl, _curPanchayatCtrl, _curVillageCtrl, _nriZipCtrl,
+      _manualDistrictCtrl, _manualTalukCtrl, _manualPanchayatCtrl, _manualVillageCtrl,
+      _manualCurrDistrictCtrl, _manualCurrTalukCtrl, _manualCurrPanchayatCtrl, _manualCurrVillageCtrl, 
 
-      _nriFullAddressCtrl, _nriCountryCtrl, _nriStateCtrl, _nriCityCtrl,
+      _nriFullAddressCtrl, _nriCountryCtrl, _nriStateCtrl, _nriCityCtrl, _manualCurStateCtrl,
 
       _otherRelationshipCtrl,
 
@@ -840,180 +914,348 @@ class _UpdateDetailsContentState extends State<UpdateDetailsContent> {
 
 
   Future<void> _fetchDistricts() async {
-
     try {
-
       final res = await http.get(Uri.parse('${ApiConfig.baseUrl}/api/districts'));
-
       if (res.statusCode == 200) {
-
         final data = jsonDecode(res.body);
-
-        setState(() => _districts = List<String>.from(data['data']));
-
-        if (_district != null) _fetchTaluks(_district!);
-
+        final list = List<String>.from(data['data']);
+        if (!list.contains('Others')) list.add('Others');
+        setState(() {
+          _districts = list;
+          if (_district != null && _district!.trim().isNotEmpty && _district != 'Others') {
+            final matchIdx = list.indexWhere((e) => e.trim().toLowerCase() == _district!.trim().toLowerCase());
+            if (matchIdx == -1) {
+              _manualDistrictCtrl.text = _district!;
+              _district = 'Others';
+            } else {
+              _district = list[matchIdx];
+            }
+          }
+        });
+        if (_district == 'Others') {
+          setState(() {
+            _taluks = ['Others'];
+            if (_taluk != null && _taluk!.trim().isNotEmpty && _taluk != 'Others') {
+              _manualTalukCtrl.text = _taluk!;
+              _taluk = 'Others';
+            }
+            _panchayats = ['Others'];
+            if (_panchayat != null && _panchayat!.trim().isNotEmpty && _panchayat != 'Others') {
+              _manualPanchayatCtrl.text = _panchayat!;
+              _panchayat = 'Others';
+            }
+            _villages = ['Others'];
+            if (_village != null && _village!.trim().isNotEmpty && _village != 'Others') {
+              _manualVillageCtrl.text = _village!;
+              _village = 'Others';
+            }
+          });
+        } else if (_district != null) {
+          _fetchTaluks(_district!);
+        }
       }
-
     } catch (_) {}
-
   }
-
-
 
   Future<void> _fetchTaluks(String district) async {
-
+    if (district == 'Others') {
+      setState(() {
+        _taluks = ['Others'];
+        _panchayats = ['Others'];
+        _villages = ['Others'];
+      });
+      return;
+    }
     try {
-
       final res = await http.get(Uri.parse('${ApiConfig.baseUrl}/api/taluks/$district'));
-
       if (res.statusCode == 200) {
-
         final data = jsonDecode(res.body);
-
-        setState(() => _taluks = List<String>.from(data['data']));
-
-        if (_taluk != null) _fetchPanchayats(_taluk!);
-
+        final list = List<String>.from(data['data']);
+        if (!list.contains('Others')) list.add('Others');
+        setState(() {
+          _taluks = list;
+          if (_taluk != null && _taluk!.trim().isNotEmpty && _taluk != 'Others') {
+            final matchIdx = list.indexWhere((e) => e.trim().toLowerCase() == _taluk!.trim().toLowerCase());
+            if (matchIdx == -1) {
+              _manualTalukCtrl.text = _taluk!;
+              _taluk = 'Others';
+            } else {
+              _taluk = list[matchIdx];
+            }
+          }
+        });
+        if (_taluk == 'Others') {
+          setState(() {
+            _panchayats = ['Others'];
+            if (_panchayat != null && _panchayat!.trim().isNotEmpty && _panchayat != 'Others') {
+              _manualPanchayatCtrl.text = _panchayat!;
+              _panchayat = 'Others';
+            }
+            _villages = ['Others'];
+            if (_village != null && _village!.trim().isNotEmpty && _village != 'Others') {
+              _manualVillageCtrl.text = _village!;
+              _village = 'Others';
+            }
+          });
+        } else if (_taluk != null) {
+          _fetchPanchayats(_taluk!);
+        }
       }
-
     } catch (_) {}
-
   }
-
-
 
   Future<void> _fetchPanchayats(String taluk) async {
-
+    if (taluk == 'Others') {
+      setState(() {
+        _panchayats = ['Others'];
+        _villages = ['Others'];
+      });
+      return;
+    }
     try {
-
       final res = await http.get(Uri.parse('${ApiConfig.baseUrl}/api/panchayats/$taluk'));
-
       if (res.statusCode == 200) {
-
         final data = jsonDecode(res.body);
-
-        setState(() => _panchayats = List<String>.from(data['data']));
-
-        if (_panchayat != null) _fetchVillages(_panchayat!);
-
+        final list = List<String>.from(data['data']);
+        if (!list.contains('Others')) list.add('Others');
+        setState(() {
+          _panchayats = list;
+          if (_panchayat != null && _panchayat!.trim().isNotEmpty && _panchayat != 'Others') {
+            final matchIdx = list.indexWhere((e) => e.trim().toLowerCase() == _panchayat!.trim().toLowerCase());
+            if (matchIdx == -1) {
+              _manualPanchayatCtrl.text = _panchayat!;
+              _panchayat = 'Others';
+            } else {
+              _panchayat = list[matchIdx];
+            }
+          }
+        });
+        if (_panchayat == 'Others') {
+          setState(() {
+            _villages = ['Others'];
+            if (_village != null && _village!.trim().isNotEmpty && _village != 'Others') {
+              _manualVillageCtrl.text = _village!;
+              _village = 'Others';
+            }
+          });
+        } else if (_panchayat != null) {
+          _fetchVillages(_panchayat!);
+        }
       }
-
     } catch (_) {}
-
   }
-
-
 
   Future<void> _fetchVillages(String panchayat) async {
-
+    if (panchayat == 'Others') {
+      setState(() => _villages = ['Others']);
+      return;
+    }
     try {
-
       final res = await http.get(Uri.parse('${ApiConfig.baseUrl}/api/villages/$panchayat'));
-
       if (res.statusCode == 200) {
-
         final data = jsonDecode(res.body);
-
-        setState(() => _villages = List<String>.from(data['data']));
-
+        final list = List<String>.from(data['data']);
+        if (!list.contains('Others')) list.add('Others');
+        setState(() {
+          _villages = list;
+          if (_village != null && _village!.trim().isNotEmpty && _village != 'Others') {
+            final matchIdx = list.indexWhere((e) => e.trim().toLowerCase() == _village!.trim().toLowerCase());
+            if (matchIdx == -1) {
+              _manualVillageCtrl.text = _village!;
+              _village = 'Others';
+            } else {
+              _village = list[matchIdx];
+            }
+          }
+        });
       }
-
     } catch (_) {}
-
   }
-
-
 
   Future<void> _fetchCurrDistricts() async {
-
     try {
-
       final res = await http.get(Uri.parse('${ApiConfig.baseUrl}/api/districts'));
-
       if (res.statusCode == 200) {
-
         final data = jsonDecode(res.body);
-
-        setState(() => _currDistricts = List<String>.from(data['data']));
-
+        final list = List<String>.from(data['data']);
+        if (!list.contains('Others')) list.add('Others');
+        setState(() {
+          _currDistricts = list;
+          if (_curAddressType == 'TamilNadu' && _curDistrict != null && _curDistrict!.trim().isNotEmpty && _curDistrict != 'Others') {
+            final matchIdx = list.indexWhere((e) => e.trim().toLowerCase() == _curDistrict!.trim().toLowerCase());
+            if (matchIdx == -1) {
+              _manualCurrDistrictCtrl.text = _curDistrict!;
+              _curDistrict = 'Others';
+            } else {
+              _curDistrict = list[matchIdx];
+            }
+          }
+        });
+        if (_curAddressType == 'TamilNadu' && _curDistrict == 'Others') {
+          setState(() {
+            _currTaluks = ['Others'];
+            if (_curTalukCtrl.text.trim().isNotEmpty && _curTalukCtrl.text != 'Others') {
+              _manualCurrTalukCtrl.text = _curTalukCtrl.text.trim();
+              _curTalukCtrl.text = 'Others';
+            }
+            _currPanchayats = ['Others'];
+            if (_curPanchayatCtrl.text.trim().isNotEmpty && _curPanchayatCtrl.text != 'Others') {
+              _manualCurrPanchayatCtrl.text = _curPanchayatCtrl.text.trim();
+              _curPanchayatCtrl.text = 'Others';
+            }
+            _currVillages = ['Others'];
+            if (_curVillageCtrl.text.trim().isNotEmpty && _curVillageCtrl.text != 'Others') {
+              _manualCurrVillageCtrl.text = _curVillageCtrl.text.trim();
+              _curVillageCtrl.text = 'Others';
+            }
+          });
+        }
       }
-
     } catch (_) {}
-
   }
-
-
 
   Future<void> _fetchCurrTaluks(String district) async {
-
+    if (district == 'Others') {
+      setState(() {
+        _currTaluks = ['Others'];
+        _currPanchayats = ['Others'];
+        _currVillages = ['Others'];
+      });
+      return;
+    }
     try {
-
       final res = await http.get(Uri.parse('${ApiConfig.baseUrl}/api/taluks/$district'));
-
       if (res.statusCode == 200) {
-
         final data = jsonDecode(res.body);
-
-        setState(() => _currTaluks = List<String>.from(data['data']));
-
+        final list = List<String>.from(data['data']);
+        if (!list.contains('Others')) list.add('Others');
+        setState(() {
+          _currTaluks = list;
+          final curT = _curTalukCtrl.text.trim();
+          if (curT.isNotEmpty && curT != 'Others') {
+            final matchIdx = list.indexWhere((e) => e.trim().toLowerCase() == curT.toLowerCase());
+            if (matchIdx == -1) {
+              _manualCurrTalukCtrl.text = curT;
+              _curTalukCtrl.text = 'Others';
+            } else {
+              _curTalukCtrl.text = list[matchIdx];
+            }
+          }
+        });
+        if (_curTalukCtrl.text == 'Others') {
+          setState(() {
+            _currPanchayats = ['Others'];
+            if (_curPanchayatCtrl.text.trim().isNotEmpty && _curPanchayatCtrl.text != 'Others') {
+              _manualCurrPanchayatCtrl.text = _curPanchayatCtrl.text.trim();
+              _curPanchayatCtrl.text = 'Others';
+            }
+            _currVillages = ['Others'];
+            if (_curVillageCtrl.text.trim().isNotEmpty && _curVillageCtrl.text != 'Others') {
+              _manualCurrVillageCtrl.text = _curVillageCtrl.text.trim();
+              _curVillageCtrl.text = 'Others';
+            }
+          });
+        }
       }
-
     } catch (_) {}
-
   }
-
-
 
   Future<void> _fetchCurrPanchayats(String taluk) async {
-
+    if (taluk == 'Others') {
+      setState(() {
+        _currPanchayats = ['Others'];
+        _currVillages = ['Others'];
+      });
+      return;
+    }
     try {
-
       final res = await http.get(Uri.parse('${ApiConfig.baseUrl}/api/panchayats/$taluk'));
-
       if (res.statusCode == 200) {
-
         final data = jsonDecode(res.body);
-
-        setState(() => _currPanchayats = List<String>.from(data['data']));
-
+        final list = List<String>.from(data['data']);
+        if (!list.contains('Others')) list.add('Others');
+        setState(() {
+          _currPanchayats = list;
+          final curP = _curPanchayatCtrl.text.trim();
+          if (curP.isNotEmpty && curP != 'Others') {
+            final matchIdx = list.indexWhere((e) => e.trim().toLowerCase() == curP.toLowerCase());
+            if (matchIdx == -1) {
+              _manualCurrPanchayatCtrl.text = curP;
+              _curPanchayatCtrl.text = 'Others';
+            } else {
+              _curPanchayatCtrl.text = list[matchIdx];
+            }
+          }
+        });
+        if (_curPanchayatCtrl.text == 'Others') {
+          setState(() {
+            _currVillages = ['Others'];
+            if (_curVillageCtrl.text.trim().isNotEmpty && _curVillageCtrl.text != 'Others') {
+              _manualCurrVillageCtrl.text = _curVillageCtrl.text.trim();
+              _curVillageCtrl.text = 'Others';
+            }
+          });
+        }
       }
-
     } catch (_) {}
-
   }
 
-
-
   Future<void> _fetchCurrVillages(String panchayat) async {
-
+    if (panchayat == 'Others') {
+      setState(() => _currVillages = ['Others']);
+      return;
+    }
     try {
-
       final res = await http.get(Uri.parse('${ApiConfig.baseUrl}/api/villages/$panchayat'));
-
       if (res.statusCode == 200) {
-
         final data = jsonDecode(res.body);
-
-        setState(() => _currVillages = List<String>.from(data['data']));
-
+        final list = List<String>.from(data['data']);
+        if (!list.contains('Others')) list.add('Others');
+        setState(() {
+          _currVillages = list;
+          final curV = _curVillageCtrl.text.trim();
+          if (curV.isNotEmpty && curV != 'Others') {
+            final matchIdx = list.indexWhere((e) => e.trim().toLowerCase() == curV.toLowerCase());
+            if (matchIdx == -1) {
+              _manualCurrVillageCtrl.text = curV;
+              _curVillageCtrl.text = 'Others';
+            } else {
+              _curVillageCtrl.text = list[matchIdx];
+            }
+          }
+        });
       }
-
     } catch (_) {}
-
   }
 
 
 
   Future<void> _submit() async {
-    final isFormValid = _formKey.currentState!.validate();
+    final invalidFields = _formKey.currentState!.validateGranularly();
+    final isFormValid = invalidFields.isEmpty;
     final hasPhoto = _hasValidMemberPhoto;
     if (!hasPhoto) {
       setState(() => _photoError = true);
     }
 
     if (!isFormValid) {
-      _scrollController.animateTo(0, duration: const Duration(milliseconds: 300), curve: Curves.easeInOut);
+      final firstInvalidCtx = invalidFields.first.context;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (firstInvalidCtx.mounted) {
+          Scrollable.ensureVisible(
+            firstInvalidCtx,
+            duration: const Duration(milliseconds: 350),
+            curve: Curves.easeInOut,
+            alignment: 0.3,
+          );
+        } else if (_scrollController.hasClients) {
+          _scrollController.animateTo(
+            0,
+            duration: const Duration(milliseconds: 300),
+            curve: Curves.easeInOut,
+          );
+        }
+      });
       return;
     }
 
@@ -1097,9 +1339,9 @@ class _UpdateDetailsContentState extends State<UpdateDetailsContent> {
 
       // Career
 
-      request.fields['education'] = _education ?? '';
+      request.fields['education'] = (_education == 'Others' || _education == 'Other') ? _educationCtrl.text.trim() : (_education ?? '');
 
-      request.fields['profession'] = _profession ?? '';
+      request.fields['profession'] = (_profession == 'Others' || _profession == 'Other') ? _professionCtrl.text.trim() : (_profession ?? '');
 
       final bool canPublish = _profession == 'Doctor' || _profession == 'Lawyer';
 
@@ -1117,7 +1359,7 @@ class _UpdateDetailsContentState extends State<UpdateDetailsContent> {
 
             ? _qualificationsCtrl.text.trim() 
 
-            : (_education ?? '');
+            : ((_education == 'Others' || _education == 'Other') ? _educationCtrl.text.trim() : (_education ?? ''));
 
         request.fields['workplace'] = _workplaceCtrl.text.trim();
 
@@ -1153,13 +1395,13 @@ class _UpdateDetailsContentState extends State<UpdateDetailsContent> {
 
       }
 
-      request.fields['district'] = _district ?? '';
+      request.fields['district'] = _district == 'Others' ? _manualDistrictCtrl.text.trim() : (_district ?? '');
 
-      request.fields['taluk'] = _taluk ?? '';
+      request.fields['taluk'] = _taluk == 'Others' ? _manualTalukCtrl.text.trim() : (_taluk ?? '');
 
-      request.fields['panchayat'] = _panchayat ?? '';
+      request.fields['panchayat'] = _panchayat == 'Others' ? _manualPanchayatCtrl.text.trim() : (_panchayat ?? '');
 
-      request.fields['village'] = _village ?? '';
+      request.fields['village'] = _village == 'Others' ? _manualVillageCtrl.text.trim() : (_village ?? '');
 
       request.fields['street'] = streetName;
 
@@ -1195,13 +1437,13 @@ class _UpdateDetailsContentState extends State<UpdateDetailsContent> {
 
         request.fields['cur_state'] = '';
 
-        request.fields['cur_district'] = _curDistrict ?? '';
+        request.fields['cur_district'] = _curDistrict == 'Others' ? _manualCurrDistrictCtrl.text.trim() : (_curDistrict ?? '');
 
-        request.fields['cur_taluk'] = _curTalukCtrl.text.trim();
+        request.fields['cur_taluk'] = _curTalukCtrl.text.trim() == 'Others' ? _manualCurrTalukCtrl.text.trim() : _curTalukCtrl.text.trim();
 
-        request.fields['cur_panchayat'] = _curPanchayatCtrl.text.trim();
+        request.fields['cur_panchayat'] = _curPanchayatCtrl.text.trim() == 'Others' ? _manualCurrPanchayatCtrl.text.trim() : _curPanchayatCtrl.text.trim();
 
-        request.fields['cur_village'] = _curVillageCtrl.text.trim();
+        request.fields['cur_village'] = _curVillageCtrl.text.trim() == 'Others' ? _manualCurrVillageCtrl.text.trim() : _curVillageCtrl.text.trim();
 
         request.fields['cur_street'] = curStreetName;
 
@@ -1221,9 +1463,9 @@ class _UpdateDetailsContentState extends State<UpdateDetailsContent> {
 
       } else if (_curAddressType == 'OtherState') {
 
-        request.fields['cur_state'] = _curState ?? '';
+        request.fields['cur_state'] = _curState == 'Others' ? _manualCurStateCtrl.text.trim() : (_curState ?? '');
 
-        request.fields['cur_district'] = _curDistrict ?? '';
+        request.fields['cur_district'] = _curDistrict == 'Others' ? _manualCurrDistrictCtrl.text.trim() : (_curDistrict ?? '');
 
         request.fields['cur_taluk'] = '';
 
@@ -1265,11 +1507,11 @@ class _UpdateDetailsContentState extends State<UpdateDetailsContent> {
 
         request.fields['cur_pincode'] = '';
 
-        request.fields['nri_country'] = _nriCountryCtrl.text.trim();
+        request.fields['nri_country'] = _nriCountry == 'Others' ? _nriCountryCtrl.text.trim() : (_nriCountry ?? '');
 
-        request.fields['nri_state'] = _nriStateCtrl.text.trim();
+        request.fields['nri_state'] = _nriState == 'Others' ? _nriStateCtrl.text.trim() : (_nriState ?? '');
 
-        request.fields['nri_city'] = _nriCityCtrl.text.trim();
+        request.fields['nri_city'] = _nriCity == 'Others' ? _nriCityCtrl.text.trim() : (_nriCity ?? '');
 
         request.fields['nri_zip'] = _nriZipCtrl.text.trim();
 
@@ -1279,13 +1521,13 @@ class _UpdateDetailsContentState extends State<UpdateDetailsContent> {
 
         request.fields['cur_state'] = _curState ?? '';
 
-        request.fields['cur_district'] = _curDistrict ?? '';
+        request.fields['cur_district'] = _curDistrict == 'Others' ? _manualCurrDistrictCtrl.text.trim() : (_curDistrict ?? '');
 
-        request.fields['cur_taluk'] = _curTalukCtrl.text.trim();
+        request.fields['cur_taluk'] = _curTalukCtrl.text.trim() == 'Others' ? _manualCurrTalukCtrl.text.trim() : _curTalukCtrl.text.trim();
 
-        request.fields['cur_panchayat'] = _curPanchayatCtrl.text.trim();
+        request.fields['cur_panchayat'] = _curPanchayatCtrl.text.trim() == 'Others' ? _manualCurrPanchayatCtrl.text.trim() : _curPanchayatCtrl.text.trim();
 
-        request.fields['cur_village'] = _curVillageCtrl.text.trim();
+        request.fields['cur_village'] = _curVillageCtrl.text.trim() == 'Others' ? _manualCurrVillageCtrl.text.trim() : _curVillageCtrl.text.trim();
 
         request.fields['cur_street'] = curStreetName;
 
@@ -1373,7 +1615,22 @@ class _UpdateDetailsContentState extends State<UpdateDetailsContent> {
 
         } else {
 
-          final err = jsonDecode(res.body)['detail'] ?? 'Update failed';
+          final err = (jsonDecode(res.body)['detail'] ?? 'Update failed').toString();
+          final lowerErr = err.toLowerCase();
+          final isPhoneErr = lowerErr.contains('another family') ||
+              lowerErr.contains('phone') ||
+              lowerErr.contains('mobile') ||
+              lowerErr.contains('number');
+
+          if (isPhoneErr) {
+            setState(() {
+              _phoneServerError = err;
+              _lastPhoneErrorValue = _phoneCtrl.text.trim();
+            });
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              _phoneFieldKey.currentState?.validate();
+            });
+          }
 
           showStatusDialog(
 
@@ -1384,6 +1641,23 @@ class _UpdateDetailsContentState extends State<UpdateDetailsContent> {
             message: err,
 
             type: DialogType.error,
+
+            onOk: isPhoneErr
+                ? () {
+                    final focusCtx = _phoneFocusNode.context;
+                    if (focusCtx != null) {
+                      Future.delayed(const Duration(milliseconds: 100), () {
+                        Scrollable.ensureVisible(
+                          focusCtx,
+                          duration: const Duration(milliseconds: 400),
+                          curve: Curves.easeInOut,
+                          alignment: 0.4,
+                        );
+                        _phoneFocusNode.requestFocus();
+                      });
+                    }
+                  }
+                : null,
 
           );
 
@@ -1746,7 +2020,14 @@ class _UpdateDetailsContentState extends State<UpdateDetailsContent> {
 
             children: [
 
-              _dropField('Relationship *', _relationships, _relationship, (v) {
+              (widget.userRole == 3 || _relationship?.trim().toLowerCase() == 'head')
+                  ? _readOnlyField(
+                      'Relationship *',
+                      (widget.userRole == 3 && ['father', 'mother', 'grand father', 'grand mother'].contains(_relationship?.trim().toLowerCase()))
+                          ? 'Head'
+                          : (_relationship ?? ''),
+                    )
+                  : _dropField('Relationship *', _relationships, _relationship, (v) {
 
                 setState(() {
 
@@ -1890,6 +2171,8 @@ class _UpdateDetailsContentState extends State<UpdateDetailsContent> {
 
                 initialCountryCode: _whatsappCountryCode,
 
+                readOnly: _whatsappSameAsPhone,
+
                 onCountryChanged: (c) {
 
                   setState(() {
@@ -1964,7 +2247,9 @@ class _UpdateDetailsContentState extends State<UpdateDetailsContent> {
 
         _row(isMobile, [
 
-          _dropField('Kulam *', _kulams, _kulam, (v) => setState(() => _kulam = v)),
+          (_relationship?.trim().toLowerCase() == 'head')
+              ? _readOnlyField('Kulam *', _kulam ?? 'Poondurai Kaadai')
+              : _dropField('Kulam *', _kulams, _kulam, (v) => setState(() => _kulam = v)),
 
           if (!isMobile) const Expanded(child: SizedBox()),
 
@@ -2010,83 +2295,101 @@ class _UpdateDetailsContentState extends State<UpdateDetailsContent> {
 
           _row(isMobile, [
 
-            _dropField('Education *', _educations, _education, (v) {
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                _dropField('Education *', _educations, _education, (v) {
 
-              setState(() {
+                  setState(() {
 
-                _education = v;
+                    _education = v;
 
-                final mapped = _getProfessionForEducation(v);
+                    final mapped = _getProfessionForEducation(v);
 
-                if (mapped != null) {
+                    if (mapped != null) {
 
-                  _profession = mapped;
+                      _profession = mapped;
 
-                  if (_profession != 'Doctor' && _profession != 'Lawyer') {
+                      if (_profession != 'Doctor' && _profession != 'Lawyer') {
 
-                    _isProfilePublished = false;
+                        _isProfilePublished = false;
 
-                    _publishOption = 'No';
+                        _publishOption = 'No';
 
-                  }
+                      }
 
-                } else {
+                    } else {
 
-                  final isMedical = ['MBBS', 'BDS', 'MD', 'MS', 'MDS'].contains(v?.trim());
+                      final isMedical = ['MBBS', 'BDS', 'MD', 'MS', 'MDS'].contains(v?.trim());
 
-                  final isLaw = ['LLB', 'LLM'].contains(v?.trim());
+                      final isLaw = ['LLB', 'LLM'].contains(v?.trim());
 
-                  if (_profession == 'Doctor' && !isMedical) {
+                      if (_profession == 'Doctor' && !isMedical) {
 
-                    _profession = null;
+                        _profession = null;
 
-                    _isProfilePublished = false;
+                        _isProfilePublished = false;
 
-                    _publishOption = 'No';
+                        _publishOption = 'No';
 
-                  } else if (_profession == 'Lawyer' && !isLaw) {
+                      } else if (_profession == 'Lawyer' && !isLaw) {
 
-                    _profession = null;
+                        _profession = null;
 
-                    _isProfilePublished = false;
+                        _isProfilePublished = false;
 
-                    _publishOption = 'No';
+                        _publishOption = 'No';
 
-                  }
+                      }
 
-                }
+                    }
 
-                if (v != null) {
+                    if (v != null) {
 
-                  if (_qualificationsCtrl.text.trim().isEmpty || _educations.contains(_qualificationsCtrl.text.trim())) {
+                      if (_qualificationsCtrl.text.trim().isEmpty || _educations.contains(_qualificationsCtrl.text.trim())) {
 
-                    _qualificationsCtrl.text = v;
+                        _qualificationsCtrl.text = v;
 
-                  }
+                      }
 
-                }
+                    }
 
-              });
+                  });
 
-            }),
+                }),
+                if (_education == 'Others' || _education == 'Other') ...[
+                  const SizedBox(height: 12),
+                  _textField('Enter Education *', _educationCtrl, required: true),
+                ],
+              ],
+            ),
 
-            _dropField('Profession *', _getFilteredProfessions(_education), _profession, (v) {
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                _dropField('Profession *', _getFilteredProfessions(_education), _profession, (v) {
 
-              setState(() {
+                  setState(() {
 
-                _profession = v;
+                    _profession = v;
 
-                if (_profession != 'Doctor' && _profession != 'Lawyer') {
+                    if (_profession != 'Doctor' && _profession != 'Lawyer') {
 
-                  _isProfilePublished = false;
+                      _isProfilePublished = false;
 
-                  _publishOption = 'No';
+                      _publishOption = 'No';
 
-                }
+                    }
 
-              });
+                  });
 
-            }),
+                }),
+                if (_profession == 'Others' || _profession == 'Other') ...[
+                  const SizedBox(height: 12),
+                  _textField('Enter Profession *', _professionCtrl, required: true),
+                ],
+              ],
+            ),
 
           ]),
 
@@ -2364,6 +2667,178 @@ class _UpdateDetailsContentState extends State<UpdateDetailsContent> {
 
 
 
+  bool get _isNativeAddressComplete {
+    final hasDist = _district != null && _district!.isNotEmpty &&
+        (_district != 'Others' || _manualDistrictCtrl.text.trim().isNotEmpty);
+    final hasTaluk = _taluk != null && _taluk!.isNotEmpty &&
+        (_taluk != 'Others' || _manualTalukCtrl.text.trim().isNotEmpty);
+    final hasPanch = _panchayat != null && _panchayat!.isNotEmpty &&
+        (_panchayat != 'Others' || _manualPanchayatCtrl.text.trim().isNotEmpty);
+    final hasVill = _village != null && _village!.isNotEmpty &&
+        (_village != 'Others' || _manualVillageCtrl.text.trim().isNotEmpty);
+    final street = _streetCtrl.text.trim();
+    final hasStreet = street.length >= 4 && RegExp(r'[a-zA-Z]').hasMatch(street);
+    final pin = _pincodeCtrl.text.trim();
+    final hasPin = pin.length == 6 && RegExp(r'^[0-9]+$').hasMatch(pin) && pin.startsWith('6');
+    return hasDist && hasTaluk && hasPanch && hasVill && hasStreet && hasPin;
+  }
+
+  void _unlockSameAsNativeIfActive() {
+    if (_currSameAsNative && mounted) {
+      setState(() => _currSameAsNative = false);
+    }
+  }
+
+  void _attachNativeUnlockListeners() {
+    String lastStreet = _streetCtrl.text;
+    String lastPin = _pincodeCtrl.text;
+    String lastMDist = _manualDistrictCtrl.text;
+    String lastMTaluk = _manualTalukCtrl.text;
+    String lastMPanch = _manualPanchayatCtrl.text;
+    String lastMVill = _manualVillageCtrl.text;
+
+    _streetCtrl.addListener(() {
+      if (_streetCtrl.text != lastStreet) {
+        lastStreet = _streetCtrl.text;
+        _unlockSameAsNativeIfActive();
+      }
+    });
+    _pincodeCtrl.addListener(() {
+      if (_pincodeCtrl.text != lastPin) {
+        lastPin = _pincodeCtrl.text;
+        _unlockSameAsNativeIfActive();
+      }
+    });
+    _manualDistrictCtrl.addListener(() {
+      if (_manualDistrictCtrl.text != lastMDist) {
+        lastMDist = _manualDistrictCtrl.text;
+        _unlockSameAsNativeIfActive();
+      }
+    });
+    _manualTalukCtrl.addListener(() {
+      if (_manualTalukCtrl.text != lastMTaluk) {
+        lastMTaluk = _manualTalukCtrl.text;
+        _unlockSameAsNativeIfActive();
+      }
+    });
+    _manualPanchayatCtrl.addListener(() {
+      if (_manualPanchayatCtrl.text != lastMPanch) {
+        lastMPanch = _manualPanchayatCtrl.text;
+        _unlockSameAsNativeIfActive();
+      }
+    });
+    _manualVillageCtrl.addListener(() {
+      if (_manualVillageCtrl.text != lastMVill) {
+        lastMVill = _manualVillageCtrl.text;
+        _unlockSameAsNativeIfActive();
+      }
+    });
+  }
+
+  Widget _buildSameAsNativeControl() {
+    return Opacity(
+      opacity: (_isNativeAddressComplete || _currSameAsNative) ? 1.0 : 0.45,
+      child: InkWell(
+        onTap: () {
+          if (!_isNativeAddressComplete && !_currSameAsNative) {
+            showStatusDialog(
+              context,
+              title: 'Native Address Required',
+              message: 'Please complete all Native Address fields before selecting Same as Native.',
+              type: DialogType.warning,
+            );
+            return;
+          }
+          final nextVal = !_currSameAsNative;
+          setState(() {
+            _currSameAsNative = nextVal;
+            if (nextVal) {
+              _curAddressType = 'TamilNadu';
+              _curDistrict = _district;
+              _currDistricts = List.from(_districts);
+              _manualCurrDistrictCtrl.text = _manualDistrictCtrl.text;
+
+              _curTalukCtrl.text = _taluk ?? '';
+              _currTaluks = List.from(_taluks);
+              _manualCurrTalukCtrl.text = _manualTalukCtrl.text;
+
+              _curPanchayatCtrl.text = _panchayat ?? '';
+              _currPanchayats = List.from(_panchayats);
+              _manualCurrPanchayatCtrl.text = _manualPanchayatCtrl.text;
+
+              _curVillageCtrl.text = _village ?? '';
+              _currVillages = List.from(_villages);
+              _manualCurrVillageCtrl.text = _manualVillageCtrl.text;
+
+              _curStreetCtrl.text = _streetCtrl.text;
+              _curPincodeCtrl.text = _pincodeCtrl.text;
+            }
+          });
+        },
+        borderRadius: BorderRadius.circular(8),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+          decoration: BoxDecoration(
+            border: Border.all(color: _currSameAsNative ? _darkBrown : Colors.grey.shade400),
+            borderRadius: BorderRadius.circular(8),
+            color: _currSameAsNative ? _darkBrown.withOpacity(0.06) : Colors.transparent,
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              SizedBox(
+                width: 20,
+                height: 20,
+                child: Checkbox(
+                  value: _currSameAsNative,
+                  activeColor: _darkBrown,
+                  onChanged: (v) {
+                    if (!_isNativeAddressComplete && !_currSameAsNative) {
+                      showStatusDialog(
+                        context,
+                        title: 'Native Address Required',
+                        message: 'Please complete all Native Address fields before selecting Same as Native.',
+                        type: DialogType.warning,
+                      );
+                      return;
+                    }
+                    final nextVal = v ?? false;
+                    setState(() {
+                      _currSameAsNative = nextVal;
+                      if (nextVal) {
+                        _curAddressType = 'TamilNadu';
+                        _curDistrict = _district;
+                        _currDistricts = List.from(_districts);
+                        _manualCurrDistrictCtrl.text = _manualDistrictCtrl.text;
+
+                        _curTalukCtrl.text = _taluk ?? '';
+                        _currTaluks = List.from(_taluks);
+                        _manualCurrTalukCtrl.text = _manualTalukCtrl.text;
+
+                        _curPanchayatCtrl.text = _panchayat ?? '';
+                        _currPanchayats = List.from(_panchayats);
+                        _manualCurrPanchayatCtrl.text = _manualPanchayatCtrl.text;
+
+                        _curVillageCtrl.text = _village ?? '';
+                        _currVillages = List.from(_villages);
+                        _manualCurrVillageCtrl.text = _manualVillageCtrl.text;
+
+                        _curStreetCtrl.text = _streetCtrl.text;
+                        _curPincodeCtrl.text = _pincodeCtrl.text;
+                      }
+                    });
+                  },
+                ),
+              ),
+              const SizedBox(width: 8),
+              const Text('Same as Native', style: TextStyle(color: _darkBrown, fontSize: 12, fontWeight: FontWeight.bold)),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _buildCurrentAddressSection(bool isMobile) {
 
     return Container(
@@ -2384,25 +2859,15 @@ class _UpdateDetailsContentState extends State<UpdateDetailsContent> {
 
                 _radioField('Current Address Type *', ['Tamil Nadu', 'Other State', 'NRI'], _curAddressType == 'TamilNadu' ? 'Tamil Nadu' : (_curAddressType == 'OtherState' ? 'Other State' : (_curAddressType == 'NRI' ? 'NRI' : null)), (v) {
 
+                  final nextType = v == 'Tamil Nadu'
+                      ? 'TamilNadu'
+                      : (v == 'Other State' ? 'OtherState' : (v == 'NRI' ? 'NRI' : null));
+                  if (nextType == null || nextType == _curAddressType) return;
+
                   setState(() {
 
-                    if (v == 'Tamil Nadu') {
-
-                       _curAddressType = 'TamilNadu';
-
-                       _fetchCurrDistricts();
-
-                    } else if (v == 'Other State') {
-
-                       _curAddressType = 'OtherState';
-
-                       _updateStates('India');
-
-                    } else if (v == 'NRI') {
-
-                       _curAddressType = 'NRI';
-
-                    }
+                    _curAddressType = nextType;
+                    _currSameAsNative = false;
 
                     _curDistrict = null;
 
@@ -2412,6 +2877,28 @@ class _UpdateDetailsContentState extends State<UpdateDetailsContent> {
 
                     _curVillageCtrl.clear();
 
+                    _manualCurrDistrictCtrl.clear();
+
+                    _manualCurrTalukCtrl.clear();
+
+                    _manualCurrPanchayatCtrl.clear();
+
+                    _manualCurrVillageCtrl.clear();
+
+                    _currTaluks = [];
+
+                    _currPanchayats = [];
+
+                    _currVillages = [];
+
+                    _curStreetCtrl.clear();
+
+                    _curPincodeCtrl.clear();
+
+                    _nriZipCtrl.clear();
+
+                    _nriFullAddressCtrl.clear();
+
                     _curState = null;
 
                     _nriCountry = null;
@@ -2419,6 +2906,16 @@ class _UpdateDetailsContentState extends State<UpdateDetailsContent> {
                     _nriState = null;
 
                     _nriCity = null;
+
+                    if (nextType == 'TamilNadu') {
+
+                       _fetchCurrDistricts();
+
+                    } else if (nextType == 'OtherState') {
+
+                       _updateStates('India');
+
+                    }
 
                   });
 
@@ -2428,63 +2925,7 @@ class _UpdateDetailsContentState extends State<UpdateDetailsContent> {
 
                   const SizedBox(height: 12),
 
-                  SizedBox(
-
-                    height: 40,
-
-                    child: OutlinedButton.icon(
-
-                      onPressed: () async {
-
-                        setState(() {
-
-                          _curDistrict = _district;
-
-                          _curTalukCtrl.text = _taluk ?? '';
-
-                          _curPanchayatCtrl.text = _panchayat ?? '';
-
-                          _curVillageCtrl.text = _village ?? '';
-
-                          _curStreetCtrl.text = _streetCtrl.text;
-
-                          _curPincodeCtrl.text = _pincodeCtrl.text;
-
-                        });
-
-                        if (_district != null) {
-
-                          await _fetchCurrTaluks(_district!);
-
-                          if (_taluk != null) {
-
-                            await _fetchCurrPanchayats(_taluk!);
-
-                            if (_panchayat != null) await _fetchCurrVillages(_panchayat!);
-
-                          }
-
-                        }
-
-                      },
-
-                      icon: const Icon(Icons.copy, size: 16, color: _darkBrown),
-
-                      label: const Text('Same as Native', style: TextStyle(color: _darkBrown, fontSize: 12, fontWeight: FontWeight.bold)),
-
-                      style: OutlinedButton.styleFrom(
-
-                        side: const BorderSide(color: Colors.grey),
-
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-
-                        padding: const EdgeInsets.symmetric(horizontal: 16),
-
-                      ),
-
-                    ),
-
-                  ),
+                  _buildSameAsNativeControl(),
 
                 ],
 
@@ -2500,25 +2941,15 @@ class _UpdateDetailsContentState extends State<UpdateDetailsContent> {
 
                 _radioField('Current Address Type *', ['Tamil Nadu', 'Other State', 'NRI'], _curAddressType == 'TamilNadu' ? 'Tamil Nadu' : (_curAddressType == 'OtherState' ? 'Other State' : (_curAddressType == 'NRI' ? 'NRI' : null)), (v) {
 
+                  final nextType = v == 'Tamil Nadu'
+                      ? 'TamilNadu'
+                      : (v == 'Other State' ? 'OtherState' : (v == 'NRI' ? 'NRI' : null));
+                  if (nextType == null || nextType == _curAddressType) return;
+
                   setState(() {
 
-                    if (v == 'Tamil Nadu') {
-
-                       _curAddressType = 'TamilNadu';
-
-                       _fetchCurrDistricts();
-
-                    } else if (v == 'Other State') {
-
-                       _curAddressType = 'OtherState';
-
-                       _updateStates('India');
-
-                    } else if (v == 'NRI') {
-
-                       _curAddressType = 'NRI';
-
-                    }
+                    _curAddressType = nextType;
+                    _currSameAsNative = false;
 
                     _curDistrict = null;
 
@@ -2528,6 +2959,28 @@ class _UpdateDetailsContentState extends State<UpdateDetailsContent> {
 
                     _curVillageCtrl.clear();
 
+                    _manualCurrDistrictCtrl.clear();
+
+                    _manualCurrTalukCtrl.clear();
+
+                    _manualCurrPanchayatCtrl.clear();
+
+                    _manualCurrVillageCtrl.clear();
+
+                    _currTaluks = [];
+
+                    _currPanchayats = [];
+
+                    _currVillages = [];
+
+                    _curStreetCtrl.clear();
+
+                    _curPincodeCtrl.clear();
+
+                    _nriZipCtrl.clear();
+
+                    _nriFullAddressCtrl.clear();
+
                     _curState = null;
 
                     _nriCountry = null;
@@ -2536,69 +2989,22 @@ class _UpdateDetailsContentState extends State<UpdateDetailsContent> {
 
                     _nriCity = null;
 
+                    if (nextType == 'TamilNadu') {
+
+                       _fetchCurrDistricts();
+
+                    } else if (nextType == 'OtherState') {
+
+                       _updateStates('India');
+
+                    }
+
                   });
 
                 }),
 
                 if (_curAddressType == 'TamilNadu')
-
-                  SizedBox(
-
-                    height: 40,
-
-                    child: OutlinedButton.icon(
-
-                      onPressed: () async {
-
-                        setState(() {
-
-                          _curDistrict = _district;
-
-                          _curTalukCtrl.text = _taluk ?? '';
-
-                          _curPanchayatCtrl.text = _panchayat ?? '';
-
-                          _curVillageCtrl.text = _village ?? '';
-
-                          _curStreetCtrl.text = _streetCtrl.text;
-
-                          _curPincodeCtrl.text = _pincodeCtrl.text;
-
-                        });
-
-                        if (_district != null) {
-
-                          await _fetchCurrTaluks(_district!);
-
-                          if (_taluk != null) {
-
-                            await _fetchCurrPanchayats(_taluk!);
-
-                            if (_panchayat != null) await _fetchCurrVillages(_panchayat!);
-
-                          }
-
-                        }
-
-                      },
-
-                      icon: const Icon(Icons.copy, size: 16, color: _darkBrown),
-
-                      label: const Text('Same as Native', style: TextStyle(color: _darkBrown, fontSize: 12, fontWeight: FontWeight.bold)),
-
-                      style: OutlinedButton.styleFrom(
-
-                        side: const BorderSide(color: Colors.grey),
-
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-
-                        padding: const EdgeInsets.symmetric(horizontal: 16),
-
-                      ),
-
-                    ),
-
-                  ),
+                  _buildSameAsNativeControl(),
 
               ],
 
@@ -2610,13 +3016,99 @@ class _UpdateDetailsContentState extends State<UpdateDetailsContent> {
 
         if (_curAddressType == 'TamilNadu') ...[
 
+          AbsorbPointer(
+            absorbing: _currSameAsNative,
+            child: Opacity(
+              opacity: _currSameAsNative ? 0.65 : 1.0,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+
            _row(isMobile, [
 
-            _dropField('District *', _currDistricts, _curDistrict, (v) { setState(() { _curDistrict = v; _curTalukCtrl.clear(); _curPanchayatCtrl.clear(); _curVillageCtrl.clear(); _currTaluks = []; _currPanchayats = []; _currVillages = []; }); if (v != null) _fetchCurrTaluks(v); }),
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                _dropField('District *', _currDistricts, _curDistrict, (v) {
+                  setState(() {
+                    _curDistrict = v;
+                    _curTalukCtrl.clear();
+                    _curPanchayatCtrl.clear();
+                    _curVillageCtrl.clear();
+                    _manualCurrDistrictCtrl.clear();
+                    _manualCurrTalukCtrl.clear();
+                    _manualCurrPanchayatCtrl.clear();
+                    _manualCurrVillageCtrl.clear();
+                    if (v == 'Others') {
+                      _currTaluks = ['Others'];
+                      _currPanchayats = ['Others'];
+                      _currVillages = ['Others'];
+                    } else {
+                      _currTaluks = [];
+                      _currPanchayats = [];
+                      _currVillages = [];
+                    }
+                  });
+                  if (v != null && v != 'Others') _fetchCurrTaluks(v);
+                }),
+                if (_curDistrict == 'Others') ...[
+                  const SizedBox(height: 12),
+                  _textField('Enter District *', _manualCurrDistrictCtrl, required: true),
+                ],
+              ],
+            ),
 
-            _dropField('Taluk *', _currTaluks, _curTalukCtrl.text, (v) { setState(() { _curTalukCtrl.text = v ?? ''; _curPanchayatCtrl.clear(); _curVillageCtrl.clear(); _currPanchayats = []; _currVillages = []; }); if (v != null) _fetchCurrPanchayats(v); }),
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                _dropField('Taluk *', _currTaluks, _curTalukCtrl.text, (v) {
+                  setState(() {
+                    _curTalukCtrl.text = v ?? '';
+                    _curPanchayatCtrl.clear();
+                    _curVillageCtrl.clear();
+                    _manualCurrTalukCtrl.clear();
+                    _manualCurrPanchayatCtrl.clear();
+                    _manualCurrVillageCtrl.clear();
+                    if (v == 'Others') {
+                      _currPanchayats = ['Others'];
+                      _currVillages = ['Others'];
+                    } else {
+                      _currPanchayats = [];
+                      _currVillages = [];
+                    }
+                  });
+                  if (v != null && v != 'Others') _fetchCurrPanchayats(v);
+                }),
+                if (_curTalukCtrl.text == 'Others') ...[
+                  const SizedBox(height: 12),
+                  _textField('Enter Taluk *', _manualCurrTalukCtrl, required: true),
+                ],
+              ],
+            ),
 
-            _dropField('Panchayat *', _currPanchayats, _curPanchayatCtrl.text, (v) { setState(() { _curPanchayatCtrl.text = v ?? ''; _curVillageCtrl.clear(); _currVillages = []; }); if (v != null) _fetchCurrVillages(v); }),
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                _dropField('Panchayat *', _currPanchayats, _curPanchayatCtrl.text, (v) {
+                  setState(() {
+                    _curPanchayatCtrl.text = v ?? '';
+                    _curVillageCtrl.clear();
+                    _manualCurrPanchayatCtrl.clear();
+                    _manualCurrVillageCtrl.clear();
+                    if (v == 'Others') {
+                      _currVillages = ['Others'];
+                    } else {
+                      _currVillages = [];
+                    }
+                  });
+                  if (v != null && v != 'Others') _fetchCurrVillages(v);
+                }),
+                if (_curPanchayatCtrl.text == 'Others') ...[
+                  const SizedBox(height: 12),
+                  _textField('Enter Panchayat *', _manualCurrPanchayatCtrl, required: true),
+                ],
+              ],
+            ),
 
           ]),
 
@@ -2624,7 +3116,21 @@ class _UpdateDetailsContentState extends State<UpdateDetailsContent> {
 
           _row(isMobile, [
 
-            _dropField('Village *', _currVillages, _curVillageCtrl.text, (v) => setState(() => _curVillageCtrl.text = v ?? '')),
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                _dropField('Village *', _currVillages, _curVillageCtrl.text, (v) {
+                  setState(() {
+                    _curVillageCtrl.text = v ?? '';
+                    if (v != 'Others') _manualCurrVillageCtrl.clear();
+                  });
+                }),
+                if (_curVillageCtrl.text == 'Others') ...[
+                  const SizedBox(height: 12),
+                  _textField('Enter Village *', _manualCurrVillageCtrl, required: true),
+                ],
+              ],
+            ),
 
             _textField('Door No & Street Name *', _curStreetCtrl, required: true),
 
@@ -2634,19 +3140,52 @@ class _UpdateDetailsContentState extends State<UpdateDetailsContent> {
 
           ]),
 
+                ],
+              ),
+            ),
+          ),
+
         ] else if (_curAddressType == 'OtherState') ...[
 
           _row(isMobile, [
 
-            _dropField('State *', _stateNames, _curState, (v) {
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                _dropField('State *', _withOthers(_stateNames), _curState, (v) {
+                  setState(() {
+                    _curState = v;
+                    if (v == 'Others') {
+                      _cityNames = [];
+                      _curDistrict = null;
+                    } else if (v != null) {
+                      _manualCurStateCtrl.clear();
+                      _updateCities('India', v);
+                    }
+                  });
+                }),
+                if (_curState == 'Others') ...[
+                  const SizedBox(height: 12),
+                  _textField('Enter State Name *', _manualCurStateCtrl, required: true),
+                ],
+              ],
+            ),
 
-              setState(() => _curState = v);
-
-              if (v != null) _updateCities('India', v);
-
-            }),
-
-            _dropField('City *', _cityNames, _curDistrict, (v) => setState(() => _curDistrict = v)),
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                _dropField('City *', _withOthers(_cityNames), _curDistrict, (v) {
+                  setState(() {
+                    _curDistrict = v;
+                    if (v != 'Others') _manualCurrDistrictCtrl.clear();
+                  });
+                }),
+                if (_curDistrict == 'Others') ...[
+                  const SizedBox(height: 12),
+                  _textField('Enter City Name *', _manualCurrDistrictCtrl, required: true),
+                ],
+              ],
+            ),
 
             _textField('Zip / Postal Code *', _curPincodeCtrl, required: true),
 
@@ -2664,23 +3203,67 @@ class _UpdateDetailsContentState extends State<UpdateDetailsContent> {
 
           _row(isMobile, [
 
-            _dropField('Country *', _countryNames, _nriCountry, (v) {
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                _dropField('Country *', _withOthers(_countryNames), _nriCountry, (v) {
+                  setState(() {
+                    _nriCountry = v;
+                    if (v == 'Others') {
+                      _stateNames = [];
+                      _cityNames = [];
+                      _nriState = null;
+                      _nriCity = null;
+                    } else if (v != null) {
+                      _nriCountryCtrl.clear();
+                      _updateStates(v);
+                    }
+                  });
+                }),
+                if (_nriCountry == 'Others') ...[
+                  const SizedBox(height: 12),
+                  _textField('Enter Country Name *', _nriCountryCtrl, required: true),
+                ],
+              ],
+            ),
 
-              setState(() => _nriCountry = v);
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                _dropField('State *', _withOthers(_stateNames), _nriState, (v) {
+                  setState(() {
+                    _nriState = v;
+                    if (v == 'Others') {
+                      _cityNames = [];
+                      _nriCity = null;
+                    } else if (v != null && _nriCountry != null && _nriCountry != 'Others') {
+                      _nriStateCtrl.clear();
+                      _updateCities(_nriCountry!, v);
+                    }
+                  });
+                }),
+                if (_nriState == 'Others') ...[
+                  const SizedBox(height: 12),
+                  _textField('Enter State Name *', _nriStateCtrl, required: true),
+                ],
+              ],
+            ),
 
-              if (v != null) _updateStates(v);
-
-            }),
-
-            _dropField('State *', _stateNames, _nriState, (v) {
-
-              setState(() => _nriState = v);
-
-              if (v != null && _nriCountry != null) _updateCities(_nriCountry!, v);
-
-            }),
-
-            _dropField('City *', _cityNames, _nriCity, (v) => setState(() => _nriCity = v)),
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                _dropField('City *', _withOthers(_cityNames), _nriCity, (v) {
+                  setState(() {
+                    _nriCity = v;
+                    if (v != 'Others') _nriCityCtrl.clear();
+                  });
+                }),
+                if (_nriCity == 'Others') ...[
+                  const SizedBox(height: 12),
+                  _textField('Enter City Name *', _nriCityCtrl, required: true),
+                ],
+              ],
+            ),
 
           ]),
 
@@ -2750,6 +3333,13 @@ class _UpdateDetailsContentState extends State<UpdateDetailsContent> {
             },
           ),
         ]),
+        const SizedBox(height: 12),
+        Center(
+          child: Text(
+            'Note: File Size should be below 2MB. (JPG, JPEG, PNG only)',
+            style: TextStyle(color: Colors.grey[600], fontSize: 11, fontStyle: FontStyle.italic),
+          ),
+        ),
       ]),
     );
   }
@@ -2775,15 +3365,24 @@ class _UpdateDetailsContentState extends State<UpdateDetailsContent> {
         fileName = '$existingPrefix$cleanName';
         bool isPdf = cleanName.toLowerCase().endsWith('.pdf');
         if (isPdf) {
-          previewWidget = const Icon(Icons.picture_as_pdf, color: Colors.red, size: 28);
+          previewWidget = Container(
+            width: 40,
+            height: 40,
+            decoration: BoxDecoration(
+              color: Colors.red.shade50,
+              borderRadius: BorderRadius.circular(6),
+            ),
+            alignment: Alignment.center,
+            child: const Icon(Icons.picture_as_pdf, color: Colors.red, size: 24),
+          );
         } else {
           final imageUrl = file.startsWith('http') ? file : '${ApiConfig.baseUrl}/assets/uploads/$cleanName';
           previewWidget = ClipRRect(
             borderRadius: BorderRadius.circular(4),
             child: Image.network(
               imageUrl,
-              width: 36,
-              height: 36,
+              width: 40,
+              height: 40,
               fit: BoxFit.cover,
               errorBuilder: (c, e, s) => const Icon(Icons.insert_drive_file, size: 28, color: _gold),
             ),
@@ -2794,17 +3393,44 @@ class _UpdateDetailsContentState extends State<UpdateDetailsContent> {
         fileName = file.name;
         bool isPdf = fileName.toLowerCase().endsWith('.pdf');
         if (isPdf) {
-          previewWidget = const Icon(Icons.picture_as_pdf, color: Colors.red, size: 28);
+          previewWidget = Container(
+            width: 40,
+            height: 40,
+            decoration: BoxDecoration(
+              color: Colors.red.shade50,
+              borderRadius: BorderRadius.circular(6),
+            ),
+            alignment: Alignment.center,
+            child: const Icon(Icons.picture_as_pdf, color: Colors.red, size: 24),
+          );
         } else {
           if (kIsWeb) {
-            previewWidget = ClipRRect(
-              borderRadius: BorderRadius.circular(4),
-              child: Image.network(file.path, width: 36, height: 36, fit: BoxFit.cover, errorBuilder: (c, e, s) => const Icon(Icons.image, size: 28, color: _gold)),
+            previewWidget = FutureBuilder<Uint8List>(
+              future: file.readAsBytes(),
+              builder: (context, snapshot) {
+                if (snapshot.hasData) {
+                  return ClipRRect(
+                    borderRadius: BorderRadius.circular(4),
+                    child: Image.memory(
+                      snapshot.data!,
+                      width: 40,
+                      height: 40,
+                      fit: BoxFit.cover,
+                      errorBuilder: (c, e, s) => const Icon(Icons.image, size: 28, color: _gold),
+                    ),
+                  );
+                }
+                return const SizedBox(
+                  width: 40,
+                  height: 40,
+                  child: Icon(Icons.image, size: 28, color: _gold),
+                );
+              },
             );
           } else {
             previewWidget = ClipRRect(
               borderRadius: BorderRadius.circular(4),
-              child: Image.file(File(file.path), width: 36, height: 36, fit: BoxFit.cover, errorBuilder: (c, e, s) => const Icon(Icons.image, size: 28, color: _gold)),
+              child: Image.file(File(file.path), width: 40, height: 40, fit: BoxFit.cover, errorBuilder: (c, e, s) => const Icon(Icons.image, size: 28, color: _gold)),
             );
           }
         }
@@ -2815,6 +3441,7 @@ class _UpdateDetailsContentState extends State<UpdateDetailsContent> {
       _buildLabelText(label),
       const SizedBox(height: 8),
       Container(
+        constraints: const BoxConstraints(minHeight: 62),
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
         decoration: BoxDecoration(
           color: Colors.grey.shade50,
@@ -2822,6 +3449,7 @@ class _UpdateDetailsContentState extends State<UpdateDetailsContent> {
           border: Border.all(color: hasError ? Colors.red.shade600 : Colors.grey.shade300),
         ),
         child: Row(
+          crossAxisAlignment: CrossAxisAlignment.center,
           children: [
             Expanded(
               child: InkWell(
@@ -2851,24 +3479,66 @@ class _UpdateDetailsContentState extends State<UpdateDetailsContent> {
                 ),
               ),
             ),
-            if (hasFile && onRemoved != null) ...[
+            if (hasFile) ...[
               const SizedBox(width: 8),
               Tooltip(
-                message: 'Remove',
+                message: 'Preview',
                 child: InkWell(
                   borderRadius: BorderRadius.circular(16),
-                  onTap: onRemoved,
+                  onTap: () => _previewDocumentFile(file),
                   child: Container(
-                    padding: const EdgeInsets.all(5),
+                    width: 30,
+                    height: 30,
+                    alignment: Alignment.center,
                     decoration: BoxDecoration(
-                      color: Colors.red.shade50,
+                      color: const Color(0xFFFFF8E1),
                       shape: BoxShape.circle,
-                      border: Border.all(color: Colors.red.shade200),
+                      border: Border.all(color: _gold.withOpacity(0.5)),
                     ),
-                    child: const Icon(Icons.close, color: Colors.red, size: 16),
+                    child: const Icon(Icons.visibility_outlined, color: _darkBrown, size: 16),
                   ),
                 ),
               ),
+              const SizedBox(width: 6),
+              Tooltip(
+                message: 'Download',
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(16),
+                  onTap: () => _downloadDocumentFile(file),
+                  child: Container(
+                    width: 30,
+                    height: 30,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: Colors.green.shade50,
+                      shape: BoxShape.circle,
+                      border: Border.all(color: Colors.green.shade200),
+                    ),
+                    child: Icon(Icons.download_outlined, color: Colors.green.shade700, size: 16),
+                  ),
+                ),
+              ),
+              if (onRemoved != null) ...[
+                const SizedBox(width: 6),
+                Tooltip(
+                  message: 'Remove',
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(16),
+                    onTap: onRemoved,
+                    child: Container(
+                      width: 30,
+                      height: 30,
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        color: Colors.red.shade50,
+                        shape: BoxShape.circle,
+                        border: Border.all(color: Colors.red.shade200),
+                      ),
+                      child: const Icon(Icons.close, color: Colors.red, size: 16),
+                    ),
+                  ),
+                ),
+              ],
             ],
           ],
         ),
@@ -2884,6 +3554,205 @@ class _UpdateDetailsContentState extends State<UpdateDetailsContent> {
         ),
       ],
     ]);
+  }
+
+  String _getMimeType(String filename) {
+    final lower = filename.toLowerCase();
+    if (lower.endsWith('.pdf')) return 'application/pdf';
+    if (lower.endsWith('.png')) return 'image/png';
+    if (lower.endsWith('.webp')) return 'image/webp';
+    if (lower.endsWith('.jpg') || lower.endsWith('.jpeg')) return 'image/jpeg';
+    return 'application/octet-stream';
+  }
+
+  Future<({String name, Uint8List bytes})?> _resolveDocumentBytes(dynamic file) async {
+    if (file is XFile) {
+      final bytes = await file.readAsBytes();
+      return (name: file.name, bytes: bytes);
+    }
+    if (file is String && file.isNotEmpty && file != 'null' && file != 'None') {
+      final cleanName = file.split('?').first.split('/').last.split('\\').last;
+      final url = file.startsWith('http') ? file : '${ApiConfig.baseUrl}/assets/uploads/$cleanName';
+      final res = await http.get(Uri.parse(url));
+      if (res.statusCode == 200) {
+        return (name: cleanName, bytes: res.bodyBytes);
+      }
+    }
+    return null;
+  }
+
+  Future<void> _downloadDocumentFile(dynamic file) async {
+    try {
+      final resolved = await _resolveDocumentBytes(file);
+      if (resolved == null) {
+        if (mounted) {
+          showStatusDialog(
+            context,
+            title: 'Download Error',
+            message: 'Could not load document for download.',
+            type: DialogType.error,
+          );
+        }
+        return;
+      }
+      final mimeType = _getMimeType(resolved.name);
+      if (kIsWeb) {
+        downloadFileBytes(resolved.bytes, resolved.name, mimeType: mimeType);
+      } else {
+        final savePath = await fp_pkg.FilePicker.saveFile(
+          dialogTitle: 'Save Document',
+          fileName: resolved.name,
+          bytes: resolved.bytes,
+        );
+        if (savePath != null && savePath.isNotEmpty) {
+          await File(savePath).writeAsBytes(resolved.bytes);
+        }
+      }
+    } catch (_) {
+      if (mounted) {
+        showStatusDialog(
+          context,
+          title: 'Download Error',
+          message: 'Could not download document.',
+          type: DialogType.error,
+        );
+      }
+    }
+  }
+
+  Future<void> _previewDocumentFile(dynamic file) async {
+    try {
+      final resolved = await _resolveDocumentBytes(file);
+      if (resolved == null) {
+        if (mounted) {
+          showStatusDialog(
+            context,
+            title: 'Preview Error',
+            message: 'Could not load document for preview.',
+            type: DialogType.error,
+          );
+        }
+        return;
+      }
+      final isPdf = resolved.name.toLowerCase().endsWith('.pdf');
+      final sizeLabel = resolved.bytes.length >= 1024 * 1024
+          ? '${(resolved.bytes.length / (1024 * 1024)).toStringAsFixed(2)} MB'
+          : '${(resolved.bytes.length / 1024).toStringAsFixed(1)} KB';
+      if (!mounted) return;
+      await showDialog(
+        context: context,
+        builder: (ctx) => Dialog(
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 640, maxHeight: 640),
+            child: Padding(
+              padding: const EdgeInsets.all(20),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      Icon(
+                        isPdf ? Icons.picture_as_pdf : Icons.image_outlined,
+                        color: isPdf ? Colors.red : _gold,
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          resolved.name,
+                          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: _darkBrown),
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                      IconButton(
+                        icon: const Icon(Icons.close, color: Colors.grey),
+                        onPressed: () => Navigator.pop(ctx),
+                      ),
+                    ],
+                  ),
+                  const Divider(height: 20),
+                  if (isPdf)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 28, horizontal: 16),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Icon(Icons.picture_as_pdf, size: 64, color: Colors.red),
+                          const SizedBox(height: 12),
+                          Text(
+                            resolved.name,
+                            style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+                            textAlign: TextAlign.center,
+                          ),
+                          const SizedBox(height: 6),
+                          Text('PDF Document • $sizeLabel', style: TextStyle(fontSize: 13, color: Colors.grey[600])),
+                          if (kIsWeb) ...[
+                            const SizedBox(height: 18),
+                            ElevatedButton.icon(
+                              onPressed: () => openFileBytesInNewTab(resolved.bytes, mimeType: 'application/pdf'),
+                              icon: const Icon(Icons.open_in_new, size: 18),
+                              label: const Text('Open PDF'),
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: _darkBrown,
+                                foregroundColor: Colors.white,
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                    )
+                  else
+                    Flexible(
+                      child: Container(
+                        decoration: BoxDecoration(
+                          color: Colors.grey.shade100,
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: ClipRRect(
+                          borderRadius: BorderRadius.circular(10),
+                          child: InteractiveViewer(
+                            child: Image.memory(resolved.bytes, fit: BoxFit.contain),
+                          ),
+                        ),
+                      ),
+                    ),
+                  const SizedBox(height: 16),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.end,
+                    children: [
+                      OutlinedButton.icon(
+                        onPressed: () => _downloadDocumentFile(file),
+                        icon: const Icon(Icons.download_outlined, size: 18),
+                        label: const Text('Download'),
+                      ),
+                      const SizedBox(width: 10),
+                      ElevatedButton(
+                        onPressed: () => Navigator.pop(ctx),
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: _darkBrown,
+                          foregroundColor: Colors.white,
+                        ),
+                        child: const Text('Close'),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+    } catch (_) {
+      if (mounted) {
+        showStatusDialog(
+          context,
+          title: 'Preview Error',
+          message: 'Could not preview document.',
+          type: DialogType.error,
+        );
+      }
+    }
   }
 
 
@@ -2961,6 +3830,18 @@ class _UpdateDetailsContentState extends State<UpdateDetailsContent> {
                           if (kIsWeb) {
                             final captured = await CameraCaptureDialog.show(context, title: isTamil ? 'புகைப்படம் எடுக்க' : 'Take Photo');
                             if (captured != null) {
+                              final length = await captured.length();
+                              if (length > 2 * 1024 * 1024) {
+                                if (mounted) {
+                                  showStatusDialog(
+                                    context,
+                                    title: 'Validation Error',
+                                    message: 'File size exceeds the allowed limit of 2 MB.',
+                                    type: DialogType.error,
+                                  );
+                                }
+                                return;
+                              }
                               onPicked(captured);
                             }
                           } else {
@@ -3018,12 +3899,12 @@ class _UpdateDetailsContentState extends State<UpdateDetailsContent> {
       );
       if (picked != null) {
         final length = await picked.length();
-        if (length > 5 * 1024 * 1024) {
+        if (length > 2 * 1024 * 1024) {
           if (mounted) {
             showStatusDialog(
               context,
               title: 'Validation Error',
-              message: 'File size exceeds the allowed limit of 5 MB.',
+              message: 'File size exceeds the allowed limit of 2 MB.',
               type: DialogType.error,
             );
           }
@@ -3090,7 +3971,7 @@ class _UpdateDetailsContentState extends State<UpdateDetailsContent> {
 
 
 
-        if (file.size > 5 * 1024 * 1024) {
+        if (file.size > 2 * 1024 * 1024) {
 
           if (mounted) {
 
@@ -3100,7 +3981,7 @@ class _UpdateDetailsContentState extends State<UpdateDetailsContent> {
 
               title: 'Validation Error',
 
-              message: 'File size exceeds the allowed limit of 5 MB.',
+              message: 'File size exceeds the allowed limit of 2 MB.',
 
               type: DialogType.error,
 
@@ -3156,21 +4037,117 @@ class _UpdateDetailsContentState extends State<UpdateDetailsContent> {
 
         _row(isMobile, [
 
-          _dropField('District *', _districts, _district, (v) { setState(() { _district = v; _taluk = null; _panchayat = null; _village = null; _taluks = []; _panchayats = []; _villages = []; }); if (v != null) _fetchTaluks(v); }),
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              _dropField('District *', _districts, _district, (v) {
+                setState(() {
+                  _district = v;
+                  _taluk = null;
+                  _panchayat = null;
+                  _village = null;
+                  _manualDistrictCtrl.clear();
+                  _manualTalukCtrl.clear();
+                  _manualPanchayatCtrl.clear();
+                  _manualVillageCtrl.clear();
+                  if (_currSameAsNative) _currSameAsNative = false;
+                  if (v == 'Others') {
+                    _taluks = ['Others'];
+                    _panchayats = ['Others'];
+                    _villages = ['Others'];
+                  } else {
+                    _taluks = [];
+                    _panchayats = [];
+                    _villages = [];
+                  }
+                });
+                if (v != null && v != 'Others') _fetchTaluks(v);
+              }),
+              if (_district == 'Others') ...[
+                const SizedBox(height: 12),
+                _textField('Enter District *', _manualDistrictCtrl, required: true),
+              ],
+            ],
+          ),
 
-          _dropField('Taluk *', _taluks, _taluk, (v) { setState(() { _taluk = v; _panchayat = null; _village = null; _panchayats = []; _villages = []; }); if (v != null) _fetchPanchayats(v); }),
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              _dropField('Taluk *', _taluks, _taluk, (v) {
+                setState(() {
+                  _taluk = v;
+                  _panchayat = null;
+                  _village = null;
+                  _manualTalukCtrl.clear();
+                  _manualPanchayatCtrl.clear();
+                  _manualVillageCtrl.clear();
+                  if (_currSameAsNative) _currSameAsNative = false;
+                  if (v == 'Others') {
+                    _panchayats = ['Others'];
+                    _villages = ['Others'];
+                  } else {
+                    _panchayats = [];
+                    _villages = [];
+                  }
+                });
+                if (v != null && v != 'Others') _fetchPanchayats(v);
+              }),
+              if (_taluk == 'Others') ...[
+                const SizedBox(height: 12),
+                _textField('Enter Taluk *', _manualTalukCtrl, required: true),
+              ],
+            ],
+          ),
 
-          _dropField('Panchayat *', _panchayats, _panchayat, (v) { setState(() { _panchayat = v; _village = null; _villages = []; }); if (v != null) _fetchVillages(v); }),
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              _dropField('Panchayat *', _panchayats, _panchayat, (v) {
+                setState(() {
+                  _panchayat = v;
+                  _village = null;
+                  _manualPanchayatCtrl.clear();
+                  _manualVillageCtrl.clear();
+                  if (_currSameAsNative) _currSameAsNative = false;
+                  if (v == 'Others') {
+                    _villages = ['Others'];
+                  } else {
+                    _villages = [];
+                  }
+                });
+                if (v != null && v != 'Others') _fetchVillages(v);
+              }),
+              if (_panchayat == 'Others') ...[
+                const SizedBox(height: 12),
+                _textField('Enter Panchayat *', _manualPanchayatCtrl, required: true),
+              ],
+            ],
+          ),
 
         ]),
 
         _row(isMobile, [
 
-          _dropField('Village *', _villages, _village, (v) => setState(() => _village = v)),
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              _dropField('Village *', _villages, _village, (v) {
+                setState(() {
+                  _village = v;
+                  if (v != 'Others') _manualVillageCtrl.clear();
+                  if (_currSameAsNative) _currSameAsNative = false;
+                });
+              }),
+              if (_village == 'Others') ...[
+                const SizedBox(height: 12),
+                _textField('Enter Village *', _manualVillageCtrl, required: true),
+              ],
+            ],
+          ),
 
-          _textField('Door No & Street Name *', _streetCtrl),
+          _textField('Door No & Street Name *', _streetCtrl, required: true),
 
-          _textField('Pin Code *', _pincodeCtrl, inputType: TextInputType.number,
+          _textField('Pin Code *', _pincodeCtrl, inputType: TextInputType.number, required: true,
 
             inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(6)]),
 
@@ -3272,6 +4249,14 @@ class _UpdateDetailsContentState extends State<UpdateDetailsContent> {
 
           focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(8), borderSide: const BorderSide(color: _darkBrown)),
 
+          errorBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(8), borderSide: BorderSide(color: Colors.red.shade600, width: 1.5)),
+
+          focusedErrorBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(8), borderSide: BorderSide(color: Colors.red.shade700, width: 2)),
+
+          errorStyle: TextStyle(color: Colors.red.shade700, fontSize: 12),
+
+          errorMaxLines: 2,
+
           filled: true, fillColor: Colors.white,
 
           isDense: true,
@@ -3283,6 +4268,16 @@ class _UpdateDetailsContentState extends State<UpdateDetailsContent> {
         validator: (v) {
 
           final val = v ?? '';
+
+          if (val.isNotEmpty && val.trim().isEmpty) return 'Cannot contain only spaces';
+
+          if (val != val.trim()) return 'Leading or trailing spaces are not allowed';
+
+          if (label.contains('Email') && val.trim().isNotEmpty) {
+            final trimmedEmail = val.trim();
+            if (RegExp(r'[A-Z]').hasMatch(trimmedEmail)) return 'Email must be in lowercase only';
+            if (!RegExp(r'^[\w-\.]+@([\w-]+\.)+[\w-]{2,4}$').hasMatch(trimmedEmail)) return 'Invalid email';
+          }
 
           if (label.contains('Name') && !label.contains('Street') && !label.contains('Village')) {
 
@@ -3314,22 +4309,30 @@ class _UpdateDetailsContentState extends State<UpdateDetailsContent> {
 
           if ((label.toLowerCase().contains('pin code') || label.toLowerCase().contains('zip')) && val.isNotEmpty) {
 
-            if (!RegExp(r'^[0-9]+$').hasMatch(val)) return 'Only numbers allowed';
+            if (identical(ctrl, _nriZipCtrl) && _curAddressType == 'NRI') {
+              final nriErr = _validateNriPostalCode(val, _nriCountry, _nriState, _nriCity);
+              if (nriErr != null) return nriErr;
+            } else if (identical(ctrl, _curPincodeCtrl) && _curAddressType == 'OtherState') {
+              final pinErr = _validateOtherStatePin(val, _curState, _curDistrict);
+              if (pinErr != null) return pinErr;
+            } else {
+              if (!RegExp(r'^[0-9]+$').hasMatch(val)) return 'Only numbers allowed';
 
-            if (label.toLowerCase().contains('pin code') && val.length != 6) return 'Pin Code must be 6 digits';
+              if (label.toLowerCase().contains('pin code') && val.length != 6) return 'Pin Code must be 6 digits';
 
-            if (int.tryParse(val) == 0) return 'Invalid PIN code';
+              if (int.tryParse(val) == 0) return 'Invalid PIN code';
 
-            final bool isTamilNaduPin = identical(ctrl, _pincodeCtrl) ||
-                (identical(ctrl, _curPincodeCtrl) && _curAddressType == 'TamilNadu');
+              final bool isTamilNaduPin = identical(ctrl, _pincodeCtrl) ||
+                  (identical(ctrl, _curPincodeCtrl) && _curAddressType == 'TamilNadu');
 
-            if (isTamilNaduPin && !val.startsWith('6')) {
-              return 'Tamil Nadu PIN code must start with 6';
+              if (isTamilNaduPin && !val.startsWith('6')) {
+                return 'Tamil Nadu PIN code must start with 6';
+              }
             }
 
           }
 
-          if (required && val.isEmpty) return 'Required';
+          if (required && val.trim().isEmpty) return 'Required';
 
           return null;
 
@@ -3343,6 +4346,137 @@ class _UpdateDetailsContentState extends State<UpdateDetailsContent> {
 
 
 
+  String? _validateOtherStatePin(String pin, String? state, String? city) {
+    final p = pin.trim();
+    if (!RegExp(r'^[0-9]+$').hasMatch(p)) return 'Only numbers allowed';
+    if (p.length != 6) return 'Pin Code must be 6 digits';
+    if (RegExp(r'^(\d)\1{5}$').hasMatch(p)) return 'Invalid PIN code';
+
+    final s = (state ?? '').trim().toLowerCase();
+    final c = (city ?? '').trim().toLowerCase();
+    if (s.isEmpty) return null;
+
+    const Map<String, List<String>> statePrefixes = {
+      'andaman and nicobar': ['744'],
+      'andhra pradesh': ['51', '52', '53'],
+      'arunachal pradesh': ['790', '791', '792'],
+      'assam': ['78'],
+      'bihar': ['80', '81', '82', '83', '84', '85'],
+      'chandigarh': ['160'],
+      'chhattisgarh': ['49'],
+      'dadra and nagar haveli': ['396'],
+      'daman and diu': ['396'],
+      'delhi': ['11'],
+      'goa': ['403'],
+      'gujarat': ['36', '37', '38', '39'],
+      'haryana': ['12', '13'],
+      'himachal pradesh': ['17'],
+      'jammu and kashmir': ['18', '19'],
+      'jharkhand': ['81', '82', '83'],
+      'karnataka': ['56', '57', '58', '59'],
+      'kerala': ['67', '68', '69'],
+      'ladakh': ['194'],
+      'lakshadweep': ['682'],
+      'madhya pradesh': ['45', '46', '47', '48'],
+      'maharashtra': ['40', '41', '42', '43', '44'],
+      'manipur': ['795'],
+      'meghalaya': ['793', '794'],
+      'mizoram': ['796'],
+      'nagaland': ['797', '798'],
+      'odisha': ['75', '76', '77'],
+      'puducherry': ['605', '609', '673', '533'],
+      'punjab': ['14', '15', '16'],
+      'rajasthan': ['30', '31', '32', '33', '34'],
+      'sikkim': ['737'],
+      'tamil nadu': ['60', '61', '62', '63', '64'],
+      'telangana': ['50'],
+      'tripura': ['799'],
+      'uttar pradesh': ['20', '21', '22', '23', '24', '25', '26', '27', '28'],
+      'uttarakhand': ['24', '26'],
+      'west bengal': ['70', '71', '72', '73', '74'],
+    };
+
+    List<String>? matchedPrefixes;
+    for (final entry in statePrefixes.entries) {
+      if (s.contains(entry.key)) {
+        matchedPrefixes = entry.value;
+        break;
+      }
+    }
+    if (matchedPrefixes != null && !matchedPrefixes.any((pre) => p.startsWith(pre))) {
+      return 'Invalid PIN code for ${state!.trim()}';
+    }
+    if ((c == 'bengaluru' || c == 'bangalore') && !p.startsWith('560')) {
+      return 'Bengaluru PIN code must start with 560';
+    }
+    return null;
+  }
+
+  String? _validateNriPostalCode(String zip, String? country, String? state, String? city) {
+    final z = zip.trim();
+    if (z.isEmpty) return null;
+    if (RegExp(r'^(\d)\1{3,}$').hasMatch(z)) return 'Invalid postal / PIN code';
+
+    final c = (country ?? '').trim().toLowerCase();
+    if (c == 'india') {
+      return _validateOtherStatePin(z, state, city);
+    }
+    if (c == 'united states' || c == 'usa') {
+      if (!RegExp(r'^\d{5}(-\d{4})?$').hasMatch(z)) return 'Enter a valid 5-digit US ZIP code';
+    } else if (c == 'singapore' || c == 'china' || c == 'russia' || c == 'romania' || c == 'colombia') {
+      if (!RegExp(r'^\d{6}$').hasMatch(z)) return 'Enter a valid 6-digit postal code';
+    } else if (c == 'japan') {
+      if (!RegExp(r'^\d{3}-?\d{4}$').hasMatch(z)) return 'Enter a valid 7-digit Japanese postal code';
+    } else if (c == 'australia' || c == 'new zealand' || c == 'switzerland' || c == 'austria' || c == 'belgium' || c == 'denmark' || c == 'norway' || c == 'south africa') {
+      if (!RegExp(r'^\d{4}$').hasMatch(z)) return 'Enter a valid 4-digit postal code';
+    } else if (c == 'canada') {
+      if (!RegExp(r'^[A-Za-z]\d[A-Za-z][ -]?\d[A-Za-z]\d$').hasMatch(z)) return 'Enter a valid Canadian postal code';
+    } else if (c == 'united kingdom' || c == 'uk') {
+      if (!RegExp(r'^[A-Za-z]{1,2}\d[A-Za-z\d]?\s?\d[A-Za-z]{2}$').hasMatch(z)) return 'Enter a valid UK postcode';
+    } else if (c == 'malaysia' || c == 'germany' || c == 'france' || c == 'italy' || c == 'spain' || c == 'sri lanka' || c == 'thailand' || c == 'indonesia' || c == 'south korea' || c == 'saudi arabia' || c == 'uae' || c == 'united arab emirates') {
+      if (!RegExp(r'^\d{5}$').hasMatch(z)) return 'Enter a valid 5-digit postal code';
+    } else if (RegExp(r'^\d+$').hasMatch(z) && (z.length < 4 || z.length > 6)) {
+      return 'Postal code must be 4 to 6 digits';
+    } else if (!RegExp(r'^[A-Za-z0-9\s\-]{3,10}$').hasMatch(z)) {
+      return 'Enter a valid postal code';
+    }
+    return null;
+  }
+
+  Future<void> _checkPhoneExistence(String phone) async {
+    try {
+      final response = await http.post(
+        Uri.parse('${ApiConfig.baseUrl}/api/check-existence'),
+        headers: {'Content-Type': 'application/json'},
+        body: jsonEncode({
+          'phone': phone,
+          'family_id': widget.userData['Familymembershipid']?.toString(),
+          'exclude_id': int.tryParse((widget.userData['Id'] ?? widget.userId)?.toString() ?? ''),
+        }),
+      );
+      if (response.statusCode == 200 && mounted && _phoneCtrl.text.trim() == phone) {
+        final data = jsonDecode(response.body);
+        if (data['phone_exists'] == true) {
+          setState(() {
+            _phoneServerError = 'Phone number already registered to another family';
+            _lastPhoneErrorValue = phone;
+          });
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            _phoneFieldKey.currentState?.validate();
+          });
+        } else if (_phoneServerError != null) {
+          setState(() {
+            _phoneServerError = null;
+            _lastPhoneErrorValue = null;
+          });
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            _phoneFieldKey.currentState?.validate();
+          });
+        }
+      }
+    } catch (_) {}
+  }
+
   Widget _intlPhoneField(String label, TextEditingController ctrl, {bool required = false}) {
 
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -3352,6 +4486,12 @@ class _UpdateDetailsContentState extends State<UpdateDetailsContent> {
       const SizedBox(height: 8),
 
       CustomPhoneField(
+
+        fieldKey: identical(ctrl, _phoneCtrl) ? _phoneFieldKey : null,
+
+        focusNode: identical(ctrl, _phoneCtrl) ? _phoneFocusNode : null,
+
+        errorText: identical(ctrl, _phoneCtrl) ? _phoneServerError : null,
 
         label: '',
 
@@ -3384,6 +4524,10 @@ class _UpdateDetailsContentState extends State<UpdateDetailsContent> {
           final val = ctrl.text;
 
           if (required && val.isEmpty) return 'Required';
+
+          if (identical(ctrl, _phoneCtrl) && _phoneServerError != null) {
+            return _phoneServerError;
+          }
 
           return null;
 
@@ -3433,10 +4577,40 @@ class _UpdateDetailsContentState extends State<UpdateDetailsContent> {
 
         onChanged: onChanged,
 
+        validator: label.contains('*')
+            ? (val) => (val == null || val.trim().isEmpty) ? 'Required' : null
+            : null,
+
       ),
 
     ]);
 
+  }
+
+  Widget _readOnlyField(String label, String value) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _buildLabelText(label),
+        const SizedBox(height: 8),
+        TextFormField(
+          key: ValueKey('readonly_${label}_$value'),
+          initialValue: value,
+          readOnly: true,
+          enableInteractiveSelection: false,
+          style: TextStyle(color: Colors.grey.shade700, fontWeight: FontWeight.w500),
+          decoration: InputDecoration(
+            contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+            border: OutlineInputBorder(borderRadius: BorderRadius.circular(8), borderSide: BorderSide(color: Colors.grey.shade300)),
+            enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(8), borderSide: BorderSide(color: Colors.grey.shade300)),
+            focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(8), borderSide: BorderSide(color: Colors.grey.shade300)),
+            filled: true,
+            fillColor: Colors.grey.shade100,
+            isDense: true,
+          ),
+        ),
+      ],
+    );
   }
 
 
@@ -3455,6 +4629,12 @@ class _UpdateDetailsContentState extends State<UpdateDetailsContent> {
 
         readOnly: true,
 
+        autovalidateMode: AutovalidateMode.onUserInteraction,
+
+        validator: label.contains('*')
+            ? (v) => (v == null || v.trim().isEmpty) ? 'Required' : null
+            : null,
+
         decoration: InputDecoration(
 
           contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
@@ -3464,6 +4644,12 @@ class _UpdateDetailsContentState extends State<UpdateDetailsContent> {
           enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(8), borderSide: BorderSide(color: Colors.grey.shade300)),
 
           focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(8), borderSide: const BorderSide(color: _darkBrown)),
+
+          errorBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(8), borderSide: BorderSide(color: Colors.red.shade600, width: 1.5)),
+
+          focusedErrorBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(8), borderSide: BorderSide(color: Colors.red.shade700, width: 2)),
+
+          errorStyle: TextStyle(color: Colors.red.shade700, fontSize: 12),
 
           filled: true, fillColor: Colors.white, isDense: true,
 
@@ -3489,89 +4675,116 @@ class _UpdateDetailsContentState extends State<UpdateDetailsContent> {
 
   Widget _radioField(String label, List<String> options, String? value, ValueChanged<String?> onChanged) {
 
-    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+    return FormField<String>(
+      key: ValueKey('radio_${label}_$value'),
+      initialValue: value,
+      validator: label.contains('*')
+          ? (_) => (value == null || value.trim().isEmpty) ? 'Please select an option' : null
+          : null,
+      builder: (field) {
+        return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
 
-      _buildLabelText(label),
+          _buildLabelText(label),
 
-      const SizedBox(height: 8),
+          const SizedBox(height: 8),
 
-      Wrap(
+          Container(
+            padding: field.hasError ? const EdgeInsets.symmetric(horizontal: 8, vertical: 6) : EdgeInsets.zero,
+            decoration: field.hasError
+                ? BoxDecoration(
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(color: Colors.red.shade600, width: 1.5),
+                    color: Colors.red.shade50.withOpacity(0.35),
+                  )
+                : null,
+            child: Wrap(
 
-        spacing: 16,
+              spacing: 16,
 
-        runSpacing: 8,
+              runSpacing: 8,
 
-        children: options.map((o) => Row(mainAxisSize: MainAxisSize.min, children: [
+              children: options.map((o) => Row(mainAxisSize: MainAxisSize.min, children: [
 
-          SizedBox(
+                SizedBox(
 
-            width: 24,
+                  width: 24,
 
-            height: 24,
+                  height: 24,
 
-            child: Radio<String>(
+                  child: Radio<String>(
 
-              value: o, 
+                    value: o, 
 
-              groupValue: value, 
+                    groupValue: value, 
 
-              onChanged: onChanged, 
+                    onChanged: (v) {
+                      field.didChange(v);
+                      onChanged(v);
+                    }, 
 
-              activeColor: _darkBrown, 
+                    activeColor: _darkBrown, 
 
-              materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
 
-              visualDensity: const VisualDensity(horizontal: -4, vertical: -4),
+                    visualDensity: const VisualDensity(horizontal: -4, vertical: -4),
+
+                  ),
+
+                ),
+
+                const SizedBox(width: 6),
+
+                Builder(
+
+                  builder: (context) {
+
+                    String display = o;
+
+                    final loc = AppLocalizations.of(context);
+
+                    if (loc != null) {
+
+                      if (o == 'Male') display = loc.maleLabel ?? o;
+
+                      else if (o == 'Female') display = loc.femaleLabel ?? o;
+
+                      else if (o == 'Other') display = loc.otherLabel ?? o;
+
+                      else if (o == 'Yes') display = loc.yesLabel ?? o;
+
+                      else if (o == 'No') display = loc.noLabel ?? o;
+
+                      else if (o == 'Alive') display = loc.aliveLabel ?? o;
+
+                      else if (o == 'Dead') display = loc.deadLabel ?? o;
+
+                      else if (o == 'Tamil Nadu') display = loc.tamilNaduLabel ?? o;
+
+                      else if (o == 'Other State') display = loc.otherStateLabel ?? o;
+
+                      else if (o == 'NRI') display = loc.nriLabel ?? o;
+
+                    }
+
+                    return Text(display, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: _darkBrown));
+
+                  }
+
+                ),
+
+              ])).toList(),
 
             ),
-
           ),
+          if (field.hasError)
+            Padding(
+              padding: const EdgeInsets.only(top: 4, left: 4),
+              child: Text(field.errorText!, style: TextStyle(color: Colors.red.shade700, fontSize: 12)),
+            ),
 
-          const SizedBox(width: 6),
-
-          Builder(
-
-            builder: (context) {
-
-              String display = o;
-
-              final loc = AppLocalizations.of(context);
-
-              if (loc != null) {
-
-                if (o == 'Male') display = loc.maleLabel ?? o;
-
-                else if (o == 'Female') display = loc.femaleLabel ?? o;
-
-                else if (o == 'Other') display = loc.otherLabel ?? o;
-
-                else if (o == 'Yes') display = loc.yesLabel ?? o;
-
-                else if (o == 'No') display = loc.noLabel ?? o;
-
-                else if (o == 'Alive') display = loc.aliveLabel ?? o;
-
-                else if (o == 'Dead') display = loc.deadLabel ?? o;
-
-                else if (o == 'Tamil Nadu') display = loc.tamilNaduLabel ?? o;
-
-                else if (o == 'Other State') display = loc.otherStateLabel ?? o;
-
-                else if (o == 'NRI') display = loc.nriLabel ?? o;
-
-              }
-
-              return Text(display, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: _darkBrown));
-
-            }
-
-          ),
-
-        ])).toList(),
-
-      ),
-
-    ]);
+        ]);
+      },
+    );
 
   }
 

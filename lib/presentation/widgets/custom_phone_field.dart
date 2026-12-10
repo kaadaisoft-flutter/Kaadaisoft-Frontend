@@ -15,6 +15,7 @@ class CustomPhoneField extends StatefulWidget {
   final bool showDropdownOnRight;
   final String initialCountryCode;
   final bool readOnly;
+  final String? errorText;
 
   const CustomPhoneField({
     Key? key,
@@ -29,6 +30,7 @@ class CustomPhoneField extends StatefulWidget {
     this.showDropdownOnRight = false,
     this.initialCountryCode = 'IN',
     this.readOnly = false,
+    this.errorText,
   }) : super(key: key);
 
   @override
@@ -156,9 +158,10 @@ class _CustomPhoneFieldState extends State<CustomPhoneField> {
           const SizedBox(height: 8),
         ],
         CompositedTransformTarget(
+          key: _mobileFieldKey,
           link: _layerLink,
           child: TextFormField(
-            key: _mobileFieldKey,
+            key: widget.fieldKey,
             controller: widget.controller,
             focusNode: widget.focusNode,
             readOnly: widget.readOnly,
@@ -169,6 +172,8 @@ class _CustomPhoneFieldState extends State<CustomPhoneField> {
               LengthLimitingTextInputFormatter(_selectedCountry.maxLength),
             ],
             decoration: InputDecoration(
+              errorText: widget.errorText,
+              errorMaxLines: 2,
               hintText: widget.hint,
               hintStyle: widget.isDarkTheme 
                   ? const TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.w500)

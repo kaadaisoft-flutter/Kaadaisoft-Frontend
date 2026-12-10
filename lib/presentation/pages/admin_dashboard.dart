@@ -111,6 +111,7 @@ class _AdminDashboardState extends State<AdminDashboard> with SingleTickerProvid
   String _paymentFilter = 'UNPAID';
   final ScrollController _dashboardScrollController = ScrollController();
   final TextEditingController _globalSearchController = TextEditingController();
+  String _submittedGlobalSearchQuery = '';
   Timer? _statsTimer;
   
   Map<String, dynamic>? _myCoordinator;
@@ -119,7 +120,7 @@ class _AdminDashboardState extends State<AdminDashboard> with SingleTickerProvid
   String? _memberDisabledReason;
   bool _canScanAttendance = false;
 
-  void _navigateTo(String item) {
+  void _navigateTo(String item, {bool clearSearch = true}) {
     if (item == 'Attendance') {
       final isTa = Provider.of<LocaleProvider>(context, listen: false).locale.languageCode == 'ta';
       if (kIsWeb && widget.userRole != 1 && widget.userRole != 4) {
@@ -164,6 +165,13 @@ class _AdminDashboardState extends State<AdminDashboard> with SingleTickerProvid
         _navigationHistory.add(_activeItem);
       }
       _activeItem = item;
+      if (clearSearch && _globalSearchController.text.isNotEmpty) {
+        _globalSearchController.clear();
+        _showMobileSearchBar = false;
+      }
+      if (clearSearch) {
+        _submittedGlobalSearchQuery = '';
+      }
       if (secId != null) {
         _expandedSections.clear();
         _expandedSections.add(secId);
@@ -173,8 +181,24 @@ class _AdminDashboardState extends State<AdminDashboard> with SingleTickerProvid
   }
 
   void _handleSearchSubmit(String query) {
-    final cleanQuery = query.trim().toLowerCase();
-    if (cleanQuery.isEmpty) return;
+    final trimmedQuery = query.trim();
+    final cleanQuery = trimmedQuery.toLowerCase();
+    if (cleanQuery.isEmpty) {
+      if (query.isNotEmpty) {
+        _globalSearchController.clear();
+        NotificationHelper.showError(context, 'Please enter a valid search keyword.');
+      }
+      if (_submittedGlobalSearchQuery.isNotEmpty) {
+        setState(() => _submittedGlobalSearchQuery = '');
+      }
+      return;
+    }
+    if (query != trimmedQuery) {
+      _globalSearchController.value = TextEditingValue(
+        text: trimmedQuery,
+        selection: TextSelection.collapsed(offset: trimmedQuery.length),
+      );
+    }
 
     // List of allowed menu titles for current user role
     final allowedTitles = _menuItems.map((item) => item['title'].toString()).toList();
@@ -309,6 +333,7 @@ class _AdminDashboardState extends State<AdminDashboard> with SingleTickerProvid
       // If user typed a search query that isn't a module name:
       // If already on a searchable page, route query directly to the active page's search!
       const searchablePages = {
+        'Dashboard',
         'Members',
         'Doctors',
         'Lawyers',
@@ -320,15 +345,9 @@ class _AdminDashboardState extends State<AdminDashboard> with SingleTickerProvid
         'Update Requests',
       };
       if (searchablePages.contains(_activeItem)) {
-        setState(() {});
-        return;
-      }
-
-      // If on another page, navigate to Members and pass search query
-      final allowedTitles = _menuItems.map((item) => item['title'].toString()).toList();
-      if (allowedTitles.contains('Members')) {
-        _navigateTo('Members');
-        setState(() {});
+        setState(() {
+          _submittedGlobalSearchQuery = trimmedQuery;
+        });
         return;
       }
 
@@ -342,6 +361,11 @@ class _AdminDashboardState extends State<AdminDashboard> with SingleTickerProvid
       final secId = _getSectionIdForTitle(prevItem);
       setState(() {
         _activeItem = prevItem;
+        if (_globalSearchController.text.isNotEmpty) {
+          _globalSearchController.clear();
+          _showMobileSearchBar = false;
+        }
+        _submittedGlobalSearchQuery = '';
         if (secId != null) {
           _expandedSections.clear();
           _expandedSections.add(secId);
@@ -352,6 +376,11 @@ class _AdminDashboardState extends State<AdminDashboard> with SingleTickerProvid
     } else if (_activeItem != 'Dashboard') {
       setState(() {
         _activeItem = 'Dashboard';
+        if (_globalSearchController.text.isNotEmpty) {
+          _globalSearchController.clear();
+          _showMobileSearchBar = false;
+        }
+        _submittedGlobalSearchQuery = '';
         _expandedSections.clear();
       });
       _saveActiveItem('Dashboard');
@@ -466,7 +495,9 @@ class _AdminDashboardState extends State<AdminDashboard> with SingleTickerProvid
       WidgetsBinding.instance.addPostFrameCallback((_) => _checkWebSessionExpiry());
     }
     _globalSearchController.addListener(() {
-      setState(() {});
+      if (_globalSearchController.text.trim().isEmpty && _submittedGlobalSearchQuery.isNotEmpty) {
+        setState(() => _submittedGlobalSearchQuery = '');
+      }
     });
     _blinkController = AnimationController(
       vsync: this,
@@ -994,13 +1025,34 @@ class _AdminDashboardState extends State<AdminDashboard> with SingleTickerProvid
                     height: 48,
                     child: ElevatedButton(
                       onPressed: isChanging ? null : () async {
-                        if (newPasswordController.text != confirmPasswordController.text) {
-                          showStatusDialog(context, title: 'Error', message: 'Passwords do not match', type: DialogType.error);
+                        if (currentPasswordController.text.isEmpty) {
+                          showStatusDialog(context, title: 'Error', message: 'Please enter your current password', type: DialogType.error);
                           return;
                         }
                         if (newPasswordController.text.isEmpty) {
-                           showStatusDialog(context, title: 'Error', message: 'Please enter a new password', type: DialogType.error);
-                           return;
+                          showStatusDialog(context, title: 'Error', message: 'Please enter a new password', type: DialogType.error);
+                          return;
+                        }
+                        if (newPasswordController.text == currentPasswordController.text) {
+                          showStatusDialog(context, title: 'Error', message: 'New password cannot be the same as the current password.', type: DialogType.error);
+                          return;
+                        }
+                        bool isValidPassword(String p) {
+                          if (p.length < 8) return false;
+                          if (p.contains(' ')) return false;
+                          if (!p.contains(RegExp(r'[A-Z]'))) return false;
+                          if (!p.contains(RegExp(r'[a-z]'))) return false;
+                          if (!p.contains(RegExp(r'[0-9]'))) return false;
+                          if (!p.contains(RegExp(r'[^A-Za-z0-9\s]'))) return false;
+                          return true;
+                        }
+                        if (!isValidPassword(newPasswordController.text)) {
+                          showStatusDialog(context, title: 'Error', message: 'Password must be at least 8 characters long, contain an uppercase letter, a lowercase letter, a number, a special character, and no spaces.', type: DialogType.error);
+                          return;
+                        }
+                        if (newPasswordController.text != confirmPasswordController.text) {
+                          showStatusDialog(context, title: 'Error', message: 'Passwords do not match', type: DialogType.error);
+                          return;
                         }
   
                         setDialogState(() => isChanging = true);
@@ -1133,7 +1185,7 @@ class _AdminDashboardState extends State<AdminDashboard> with SingleTickerProvid
         child: EventsContent(
           key: ValueKey('Events'),
           role: widget.userRole,
-          globalSearchQuery: _globalSearchController.text,
+          globalSearchQuery: _submittedGlobalSearchQuery,
         ),
       );
     }
@@ -1145,7 +1197,7 @@ class _AdminDashboardState extends State<AdminDashboard> with SingleTickerProvid
           key: ValueKey('Members'),
           userId: widget.userId, 
           role: widget.userRole,
-          globalSearchQuery: _globalSearchController.text,
+          globalSearchQuery: _submittedGlobalSearchQuery,
           onAssignPressed: () {
             _navigateTo('Coordinators');
           },
@@ -1161,7 +1213,7 @@ class _AdminDashboardState extends State<AdminDashboard> with SingleTickerProvid
         child: CoordinatorsContent(
           key: ValueKey('Coordinators'),
           initialShowAssign: showAssign,
-          globalSearchQuery: _globalSearchController.text,
+          globalSearchQuery: _submittedGlobalSearchQuery,
           role: widget.userRole,
         ),
       );
@@ -1172,7 +1224,7 @@ class _AdminDashboardState extends State<AdminDashboard> with SingleTickerProvid
         key: ValueKey('Payments'),
         userId: widget.userId, 
         role: widget.userRole,
-        globalSearchQuery: _globalSearchController.text,
+        globalSearchQuery: _submittedGlobalSearchQuery,
       );
     }
     
@@ -1181,7 +1233,7 @@ class _AdminDashboardState extends State<AdminDashboard> with SingleTickerProvid
         key: ValueKey('Reports'),
         userId: widget.userId, 
         role: widget.userRole,
-        globalSearchQuery: _globalSearchController.text,
+        globalSearchQuery: _submittedGlobalSearchQuery,
       );
     }
 
@@ -1205,7 +1257,7 @@ class _AdminDashboardState extends State<AdminDashboard> with SingleTickerProvid
     if (_activeItem == 'Update Requests') {
       return UpdateRequestsContent(
           key: ValueKey('Update Requests'),
-          globalSearchQuery: _globalSearchController.text,
+          globalSearchQuery: _submittedGlobalSearchQuery,
           userId: widget.userId,
           userRole: widget.userRole,
           onBackToDashboard: () {
@@ -1276,7 +1328,7 @@ class _AdminDashboardState extends State<AdminDashboard> with SingleTickerProvid
         key: const ValueKey('Doctors'),
         userRole: widget.userRole,
         initialCategory: 'Doctor',
-        globalSearchQuery: _globalSearchController.text,
+        globalSearchQuery: _submittedGlobalSearchQuery,
       );
     }
 
@@ -1285,7 +1337,7 @@ class _AdminDashboardState extends State<AdminDashboard> with SingleTickerProvid
         key: const ValueKey('Lawyers'),
         userRole: widget.userRole,
         initialCategory: 'Lawyer',
-        globalSearchQuery: _globalSearchController.text,
+        globalSearchQuery: _submittedGlobalSearchQuery,
       );
     }
 
@@ -1294,7 +1346,7 @@ class _AdminDashboardState extends State<AdminDashboard> with SingleTickerProvid
         key: const ValueKey('Doctors & Lawyers'),
         userRole: widget.userRole,
         initialCategory: 'ALL',
-        globalSearchQuery: _globalSearchController.text,
+        globalSearchQuery: _submittedGlobalSearchQuery,
       );
     }
 
@@ -1371,7 +1423,7 @@ class _AdminDashboardState extends State<AdminDashboard> with SingleTickerProvid
                         ),
                         SizedBox(height: 4),
                         Text(
-                          'Your payment details have been submitted and are pending verification. Your ID Card and Member Details will be automatically enabled once approved by the manager.',
+                          'Your payment details have been submitted and are pending verification. Your payment status and balance will be updated once approved by the manager.',
                           style: TextStyle(color: Color(0xFFBF360C), fontSize: 13, fontWeight: FontWeight.w500),
                         ),
                       ],
@@ -2372,20 +2424,25 @@ class _AdminDashboardState extends State<AdminDashboard> with SingleTickerProvid
     );
   }
 
+  bool _isNotificationsDialogOpen = false;
+
   Future<void> _showMemberNotificationsDialog() async {
-    if (_memberUnreadCount > 0) {
-      http.post(Uri.parse('${ApiConfig.baseUrl}/api/notifications/mark-read/${widget.userId}'));
-      if (mounted) {
-        setState(() {
-          _memberUnreadCount = 0;
-        });
+    if (_isNotificationsDialogOpen) return;
+    _isNotificationsDialogOpen = true;
+    try {
+      if (_memberUnreadCount > 0) {
+        http.post(Uri.parse('${ApiConfig.baseUrl}/api/notifications/mark-read/${widget.userId}'));
+        if (mounted) {
+          setState(() {
+            _memberUnreadCount = 0;
+          });
+        }
       }
-    }
 
-    await _fetchMemberNotifications();
-    if (!mounted) return;
+      await _fetchMemberNotifications();
+      if (!mounted) return;
 
-    showDialog(
+      await showDialog(
       context: context,
       builder: (context) {
         return StatefulBuilder(
@@ -2571,6 +2628,9 @@ class _AdminDashboardState extends State<AdminDashboard> with SingleTickerProvid
         );
       },
     );
+    } finally {
+      _isNotificationsDialogOpen = false;
+    }
   }
 
   Widget _buildLanguageSwitcher(BuildContext context, {bool inDrawer = false}) {
@@ -3043,8 +3103,8 @@ class _AdminDashboardState extends State<AdminDashboard> with SingleTickerProvid
         matchesFilter = !isPaid;
       }
 
-      if (matchesFilter && _globalSearchController.text.isNotEmpty) {
-        final query = _globalSearchController.text.toLowerCase();
+      final query = _submittedGlobalSearchQuery.trim().toLowerCase();
+      if (matchesFilter && query.isNotEmpty) {
         final eventName = (payment['EventName']?.toString() ?? '').toLowerCase();
         final year = (payment['year']?.toString() ?? '').toLowerCase();
         final fid = (payment['Fid']?.toString() ?? '').toLowerCase();
@@ -3071,36 +3131,48 @@ class _AdminDashboardState extends State<AdminDashboard> with SingleTickerProvid
             _buildTotalPendingCard(totalPending, totalPaid),
             const SizedBox(height: 20),
             if (filteredPayments.isEmpty)
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.all(40),
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(16),
-                  border: Border.all(color: const Color(0xFFF1F5F9)),
-                ),
-                child: Column(
-                  children: [
-                    Icon(
-                      _paymentFilter == 'PAID'
-                          ? Icons.payment_outlined
-                          : Icons.check_circle_outline,
-                      color: _paymentFilter == 'PAID' ? Colors.grey : Colors.green,
-                      size: 48,
+              Builder(
+                builder: (context) {
+                  final bool hasSearchQuery = _submittedGlobalSearchQuery.trim().isNotEmpty;
+                  final bool isTamil = Localizations.localeOf(context).languageCode == 'ta';
+                  return Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(40),
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(16),
+                      border: Border.all(color: const Color(0xFFF1F5F9)),
                     ),
-                    const SizedBox(height: 12),
-                    Text(
-                      _paymentFilter == 'PAID'
-                          ? (Localizations.localeOf(context).languageCode == 'ta' ? 'செலுத்திய கட்டணங்கள் எதுவும் இல்லை' : 'No paid payments found')
-                          : (Localizations.localeOf(context).languageCode == 'ta' ? 'நிலுவைக் கட்டணங்கள் எதுவும் இல்லை' : 'No pending payments found'),
-                      style: const TextStyle(
-                        color: Colors.black54,
-                        fontSize: 16,
-                        fontWeight: FontWeight.w500,
-                      ),
+                    child: Column(
+                      children: [
+                        Icon(
+                          hasSearchQuery
+                              ? Icons.search_off
+                              : (_paymentFilter == 'PAID'
+                                  ? Icons.payment_outlined
+                                  : Icons.check_circle_outline),
+                          color: hasSearchQuery
+                              ? Colors.grey
+                              : (_paymentFilter == 'PAID' ? Colors.grey : Colors.green),
+                          size: 48,
+                        ),
+                        const SizedBox(height: 12),
+                        Text(
+                          hasSearchQuery
+                              ? (isTamil ? 'முடிவுகள் எதுவும் இல்லை' : 'No results found')
+                              : (_paymentFilter == 'PAID'
+                                  ? (isTamil ? 'செலுத்திய கட்டணங்கள் எதுவும் இல்லை' : 'No paid payments found')
+                                  : (isTamil ? 'நிலுவைக் கட்டணங்கள் எதுவும் இல்லை' : 'No pending payments found')),
+                          style: const TextStyle(
+                            color: Colors.black54,
+                            fontSize: 16,
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
+                      ],
                     ),
-                  ],
-                ),
+                  );
+                },
               )
             else
               Wrap(
@@ -3259,7 +3331,7 @@ class _AdminDashboardState extends State<AdminDashboard> with SingleTickerProvid
                 showStatusDialog(
                   context,
                   title: 'Payment Under Verification',
-                  message: 'Your payment details for this event have been submitted and are currently pending verification by the manager. Once approved, your ID Card and Member Details will be automatically enabled.',
+                  message: 'Your payment details for this event have been submitted and are currently pending verification by the manager. Once approved, your payment status and balance will be updated automatically.',
                   type: DialogType.warning,
                 );
               } else {

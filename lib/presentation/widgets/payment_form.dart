@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'package:intl/intl.dart';
 import '../../utils/api_config.dart';
+import '../../utils/download_helper.dart';
 import 'custom_dialog.dart';
 import '../../utils/bank_list.dart';
 import 'package:qr_flutter/qr_flutter.dart';
@@ -56,7 +57,7 @@ class _PaymentFormState extends State<PaymentForm> {
   List<dynamic> _events = [];
   int? _selectedYear;
   int? _selectedEventId;
-  String _paymentMethod = 'Cash';
+  String? _paymentMethod;
   bool _isConfirmed = false;
   bool _isLoading = false;
   bool _isSummaryLoading = false;
@@ -78,6 +79,7 @@ class _PaymentFormState extends State<PaymentForm> {
   // Receiver Info State
   String _receiverType = 'Manager';
   List<dynamic> _coordinatorsList = [];
+  List<dynamic> _managersList = [];
   bool _isLoadingCoordinators = false;
 
   @override
@@ -94,16 +96,9 @@ class _PaymentFormState extends State<PaymentForm> {
   }
 
   void _updateDisplayedBalance() {
-    final text = _amountController.text;
-    if (text.isEmpty) {
+    if (_displayedBalance != _balance) {
       setState(() => _displayedBalance = _balance);
-      return;
     }
-    
-    final payAmount = int.tryParse(text) ?? 0;
-    setState(() {
-      _displayedBalance = _balance - payAmount;
-    });
   }
 
   @override
@@ -131,14 +126,27 @@ class _PaymentFormState extends State<PaymentForm> {
     try {
       FilePickerResult? result = await FilePicker.pickFiles(
         type: FileType.custom,
-        allowedExtensions: ['jpg', 'jpeg', 'png'],
+        allowedExtensions: ['pdf', 'jpg', 'jpeg'],
         allowMultiple: false,
         withData: true,
       );
 
       if (result != null) {
+        final file = result.files.first;
+        final ext = (file.extension ?? (file.name.contains('.') ? file.name.split('.').last : '')).toLowerCase().trim();
+        if (!['pdf', 'jpg', 'jpeg'].contains(ext)) {
+          if (mounted) {
+            showStatusDialog(
+              context,
+              title: 'Invalid File Format',
+              message: 'Unsupported file format "${file.name}". Only PDF and JPG files are allowed.',
+              type: DialogType.error,
+            );
+          }
+          return;
+        }
         setState(() {
-          _receiptImage = result.files.first;
+          _receiptImage = file;
         });
       }
     } catch (e) {
@@ -150,22 +158,47 @@ class _PaymentFormState extends State<PaymentForm> {
     setState(() => _isLoadingCoordinators = true);
     try {
       final prefs = await SharedPreferences.getInstance();
-      final currentUserName = prefs.getString('userName');
-      if (currentUserName != null && currentUserName.isNotEmpty && _receiverController.text.isEmpty) {
-        _receiverController.text = currentUserName;
-      }
+      final currentUserName = (prefs.getString('userName') ?? '').trim();
 
-      final response = await http.get(Uri.parse('${ApiConfig.baseUrl}/api/coordinators'));
-      if (response.statusCode == 200) {
-        final data = jsonDecode(response.body);
-        if (data['data'] != null) {
-          setState(() {
-            _coordinatorsList = List<dynamic>.from(data['data']);
-          });
+      final results = await Future.wait([
+        http.get(Uri.parse('${ApiConfig.baseUrl}/api/managers')),
+        http.get(Uri.parse('${ApiConfig.baseUrl}/api/coordinators')),
+      ]);
+
+      final mgrResponse = results[0];
+      if (mgrResponse.statusCode == 200) {
+        final mgrData = jsonDecode(mgrResponse.body);
+        if (mgrData['data'] != null) {
+          _managersList = List<dynamic>.from(mgrData['data']);
         }
       }
+
+      final coordResponse = results[1];
+      if (coordResponse.statusCode == 200) {
+        final data = jsonDecode(coordResponse.body);
+        if (data['data'] != null) {
+          _coordinatorsList = List<dynamic>.from(data['data']);
+        }
+      }
+
+      if (mounted) {
+        setState(() {
+          if (_receiverType == 'Manager' && _receiverController.text.isEmpty) {
+            final managerNames = _managersList
+                .map((m) => m['Name']?.toString().trim() ?? '')
+                .where((n) => n.isNotEmpty)
+                .toSet()
+                .toList();
+            if (currentUserName.isNotEmpty && managerNames.contains(currentUserName)) {
+              _receiverController.text = currentUserName;
+            } else if (managerNames.length == 1) {
+              _receiverController.text = managerNames.first;
+            }
+          }
+        });
+      }
     } catch (e) {
-      debugPrint('Error fetching coordinators: $e');
+      debugPrint('Error fetching receivers: $e');
     } finally {
       if (mounted) setState(() => _isLoadingCoordinators = false);
     }
@@ -175,19 +208,25 @@ class _PaymentFormState extends State<PaymentForm> {
     if (type == null) return;
     setState(() {
       _receiverType = type;
-      if (_receiverType == 'Manager') {
-        SharedPreferences.getInstance().then((prefs) {
-          final userName = prefs.getString('userName');
-          if (userName != null && userName.isNotEmpty) {
-            setState(() => _receiverController.text = userName);
-          } else {
-            setState(() => _receiverController.clear());
-          }
-        });
-      } else {
-        _receiverController.clear();
-      }
+      _receiverController.clear();
     });
+    if (type == 'Manager') {
+      final prefs = await SharedPreferences.getInstance();
+      final currentUserName = (prefs.getString('userName') ?? '').trim();
+      final managerNames = _managersList
+          .map((m) => m['Name']?.toString().trim() ?? '')
+          .where((n) => n.isNotEmpty)
+          .toSet()
+          .toList();
+      if (!mounted) return;
+      setState(() {
+        if (currentUserName.isNotEmpty && managerNames.contains(currentUserName)) {
+          _receiverController.text = currentUserName;
+        } else if (managerNames.length == 1) {
+          _receiverController.text = managerNames.first;
+        }
+      });
+    }
   }
 
   Future<void> _fetchYears() async {
@@ -311,6 +350,12 @@ class _PaymentFormState extends State<PaymentForm> {
       return;
     }
 
+    if (_paymentMethod == null || _paymentMethod!.isEmpty) {
+      showStatusDialog(context, title: 'Payment Method Required', message: 'Please select a payment method before saving.', type: DialogType.warning);
+      setState(() => _isLoading = false);
+      return;
+    }
+
     if (_hasPendingPayment) {
       showStatusDialog(
         context,
@@ -340,7 +385,7 @@ class _PaymentFormState extends State<PaymentForm> {
       request.fields['member_id'] = widget.memberData['Familymembershipid'].toString();
       request.fields['event_id'] = _selectedEventId.toString();
       request.fields['paid_amount'] = _amountController.text;
-      request.fields['payment_method'] = _paymentMethod;
+      request.fields['payment_method'] = _paymentMethod!;
       request.fields['received_by'] = _receiverController.text.trim();
       request.fields['payment_date'] = DateFormat('yyyy-MM-dd').format(DateTime.now());
       
@@ -689,6 +734,16 @@ class _PaymentFormState extends State<PaymentForm> {
   }
 
   Widget _buildEventInfoCard() {
+    final bool isEventLocked = widget.initialEventId != null;
+    String lockedEventName = 'Loading...';
+    if (isEventLocked) {
+      final targetId = _selectedEventId ?? widget.initialEventId;
+      final matched = _events.where((e) => e['Id'] == targetId);
+      if (matched.isNotEmpty) {
+        lockedEventName = matched.first['EventName']?.toString() ?? '';
+      }
+    }
+
     return _buildCard(
       title: 'Event Info',
       icon: Icons.event_note_outlined,
@@ -697,50 +752,85 @@ class _PaymentFormState extends State<PaymentForm> {
         children: [
           const Text('Event Year', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: const Color(0xFF64748B))),
           const SizedBox(height: 6),
-          CustomDropdownSearch(
-            label: '',
-            hint: 'Choose Year',
-            dropdownItems: _years.map((y) => y.toString()).toList(),
-            value: _selectedYear?.toString(),
-            height: 45,
-            onChanged: (val) {
-              setState(() {
-                final intVal = val == null ? null : int.tryParse(val);
-                _selectedYear = intVal;
-                if (intVal != null) {
-                  _fetchEvents(intVal);
-                } else {
-                  _events = [];
-                  _selectedEventId = null;
-                  _totalAmount = 0;
-                  _alreadyPaid = 0;
-                  _balance = 0;
-                  _displayedBalance = 0;
-                }
-              });
-            },
-          ),
+          if (isEventLocked && widget.initialYear != null)
+            Container(
+              height: 45,
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              alignment: Alignment.centerLeft,
+              decoration: BoxDecoration(
+                color: const Color(0xFFF1F5F9),
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: const Color(0xFFE2E8F0)),
+              ),
+              child: Text(
+                '${_selectedYear ?? widget.initialYear}',
+                style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500, color: Color(0xFF475569)),
+              ),
+            )
+          else
+            CustomDropdownSearch(
+              label: '',
+              hint: 'Choose Year',
+              dropdownItems: _years.map((y) => y.toString()).toList(),
+              value: _selectedYear?.toString(),
+              height: 45,
+              onChanged: (val) {
+                setState(() {
+                  final intVal = val == null ? null : int.tryParse(val);
+                  _selectedYear = intVal;
+                  if (intVal != null) {
+                    _fetchEvents(intVal);
+                  } else {
+                    _events = [];
+                    _selectedEventId = null;
+                    _totalAmount = 0;
+                    _alreadyPaid = 0;
+                    _balance = 0;
+                    _displayedBalance = 0;
+                  }
+                });
+              },
+            ),
           const SizedBox(height: 16),
           const Text('Event', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: const Color(0xFF64748B))),
           const SizedBox(height: 6),
-          Focus(
-            focusNode: _eventFocus,
-            child: CustomDropdownSearch(
-              label: '',
-              hint: 'Choose Event',
-              dropdownMap: {
-                for (var e in _events) e['Id'].toString(): e['EventName'].toString(),
-              },
-              value: _selectedEventId?.toString(),
+          if (isEventLocked)
+            Container(
               height: 45,
-              validator: (v) => v == null ? 'Required' : null,
-              onChanged: (val) {
-                final intVal = val == null ? null : int.tryParse(val);
-                setState(() => _selectedEventId = intVal);
-                if (intVal != null) _fetchSummary(intVal);
-              },
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              alignment: Alignment.centerLeft,
+              decoration: BoxDecoration(
+                color: const Color(0xFFF1F5F9),
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: const Color(0xFFE2E8F0)),
+              ),
+              child: Text(
+                lockedEventName,
+                style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500, color: Color(0xFF475569)),
+                overflow: TextOverflow.ellipsis,
+              ),
+            )
+          else
+            Focus(
+              focusNode: _eventFocus,
+              child: CustomDropdownSearch(
+                label: '',
+                hint: 'Choose Event',
+                dropdownMap: {
+                  for (var e in _events) e['Id'].toString(): e['EventName'].toString(),
+                },
+                value: _selectedEventId?.toString(),
+                height: 45,
+                validator: (v) => v == null ? 'Required' : null,
+                onChanged: (val) {
+                  final intVal = val == null ? null : int.tryParse(val);
+                  setState(() => _selectedEventId = intVal);
+                  if (intVal != null) _fetchSummary(intVal);
+                },
+              ),
             ),
-          ),
           if (_hasPendingPayment) ...[
             const SizedBox(height: 12),
             Container(
@@ -825,7 +915,7 @@ class _PaymentFormState extends State<PaymentForm> {
               const Divider(height: 24),
               _summaryRow('Already Paid', _alreadyPaid, Colors.green),
               const Divider(height: 24),
-              _summaryRow('Balance Amount', _displayedBalance, Colors.red, isBold: true),
+              _summaryRow('Balance Amount', _balance, Colors.red, isBold: true),
             ],
           ),
     );
@@ -879,7 +969,17 @@ class _PaymentFormState extends State<PaymentForm> {
               ],
             ),
           ),
-          if (_paymentMethod != 'Cash') ...[
+          if (_autoValidate && _paymentMethod == null)
+            const Padding(
+              padding: EdgeInsets.only(top: 10),
+              child: Center(
+                child: Text(
+                  'Please select a payment method',
+                  style: TextStyle(color: Colors.red, fontSize: 12),
+                ),
+              ),
+            ),
+          if (_paymentMethod != null && _paymentMethod != 'Cash') ...[
             const SizedBox(height: 24),
             if (_paymentMethod == 'Bank' || _paymentMethod == 'Cheque') ...[
               Column(
@@ -1047,15 +1147,15 @@ class _PaymentFormState extends State<PaymentForm> {
 
     if (_paymentMethod == 'Cheque') {
       titleText = 'Upload Cheque Image ';
-      subtitleText = 'Tap to upload valid cheque image (JPG/PNG)';
+      subtitleText = 'Tap to upload valid cheque image (PDF/JPG)';
       isRequired = true;
     } else if (_paymentMethod == 'UPI') {
       titleText = 'Upload UPI Payment Receipt ';
-      subtitleText = 'Tap to upload payment receipt (JPG/PNG)';
+      subtitleText = 'Tap to upload payment receipt (PDF/JPG)';
       isRequired = true;
     } else if (_paymentMethod == 'Bank') {
       titleText = 'Upload Payment Receipt / Deposit Slip ';
-      subtitleText = 'Tap to upload payment receipt or deposit slip (JPG/PNG)';
+      subtitleText = 'Tap to upload payment receipt or deposit slip (PDF/JPG)';
       isRequired = false;
     }
 
@@ -1093,7 +1193,11 @@ class _PaymentFormState extends State<PaymentForm> {
             ),
             child: Row(
               children: [
-                if (kIsWeb)
+                if (_receiptImage!.name.toLowerCase().endsWith('.pdf'))
+                  const Icon(Icons.picture_as_pdf, color: Colors.red, size: 32)
+                else if (kIsWeb && _receiptImage!.bytes != null)
+                  ClipRRect(borderRadius: BorderRadius.circular(4), child: Image.memory(_receiptImage!.bytes!, width: 40, height: 40, fit: BoxFit.cover))
+                else if (kIsWeb)
                   ClipRRect(borderRadius: BorderRadius.circular(4), child: Image.network(_receiptImage!.path ?? '', width: 40, height: 40, fit: BoxFit.cover, errorBuilder: (c,e,s) => const Icon(Icons.image, color: Color(0xFF5D1712))))
                 else
                   ClipRRect(borderRadius: BorderRadius.circular(4), child: Image.file(File(_receiptImage!.path!), width: 40, height: 40, fit: BoxFit.cover, errorBuilder: (c,e,s) => const Icon(Icons.image, color: Color(0xFF5D1712)))),
@@ -1145,6 +1249,29 @@ class _PaymentFormState extends State<PaymentForm> {
 
   void _showImagePreview() {
     if (_receiptImage == null) return;
+    if (_receiptImage!.name.toLowerCase().endsWith('.pdf')) {
+      if (kIsWeb && _receiptImage!.bytes != null) {
+        openFileBytesInNewTab(_receiptImage!.bytes!, mimeType: 'application/pdf');
+        return;
+      }
+      showDialog(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('PDF Payment Receipt'),
+          content: Row(
+            children: [
+              const Icon(Icons.picture_as_pdf, color: Colors.red, size: 40),
+              const SizedBox(width: 12),
+              Expanded(child: Text(_receiptImage!.name)),
+            ],
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(context), child: const Text('Close')),
+          ],
+        ),
+      );
+      return;
+    }
     showDialog(
       context: context,
       builder: (context) => Dialog(
@@ -1160,9 +1287,11 @@ class _PaymentFormState extends State<PaymentForm> {
             children: [
               InteractiveViewer(
                 child: Center(
-                  child: kIsWeb
-                      ? Image.network(_receiptImage!.path ?? '', fit: BoxFit.contain)
-                      : Image.file(File(_receiptImage!.path!), fit: BoxFit.contain),
+                  child: (kIsWeb && _receiptImage!.bytes != null)
+                      ? Image.memory(_receiptImage!.bytes!, fit: BoxFit.contain)
+                      : (kIsWeb
+                          ? Image.network(_receiptImage!.path ?? '', fit: BoxFit.contain)
+                          : Image.file(File(_receiptImage!.path!), fit: BoxFit.contain)),
                 ),
               ),
               Padding(
@@ -1296,32 +1425,34 @@ class _PaymentFormState extends State<PaymentForm> {
         ],
       );
     } else if (_receiverType == 'Manager') {
+      List<String> managerNames = _managersList
+          .map((m) => m['Name']?.toString().trim() ?? '')
+          .where((n) => n.isNotEmpty)
+          .toSet()
+          .toList();
+
       receiverDetailField = Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text('Person Received the Money (Manager) *', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Color(0xFF64748B))),
+          const Text('Select Manager *', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Color(0xFF64748B))),
           const SizedBox(height: 6),
-          TextFormField(
-            controller: _receiverController,
-            focusNode: _receiverFocus,
-            maxLength: 50,
-            inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r"[\p{L}\s.'-]", unicode: true))],
-            decoration: InputDecoration(
-              counterText: '',
-              hintText: 'Manager Name',
-              contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
-              border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
-            ),
-            validator: (v) {
-              if (v == null || v.trim().isEmpty) return 'Required';
-              if (v.trim().length < 2) return 'Minimum 2 characters required';
-              if (v.trim().length > 50) return 'Maximum 50 characters allowed';
-              if (!RegExp(r"^[\p{L}\s.'-]+$", unicode: true).hasMatch(v.trim())) {
-                return 'Name cannot contain special characters or numbers';
-              }
-              return null;
-            },
-          ),
+          _isLoadingCoordinators
+              ? const SizedBox(height: 45, child: Center(child: CircularProgressIndicator(strokeWidth: 2)))
+              : CustomDropdownSearch(
+                  label: '',
+                  hint: 'Choose Manager',
+                  dropdownItems: managerNames,
+                  value: managerNames.contains(_receiverController.text) ? _receiverController.text : null,
+                  height: 45,
+                  validator: (v) => (v == null || v.isEmpty) ? 'Required' : null,
+                  onChanged: (val) {
+                    if (val != null) {
+                      setState(() {
+                        _receiverController.text = val;
+                      });
+                    }
+                  },
+                ),
         ],
       );
     } else {

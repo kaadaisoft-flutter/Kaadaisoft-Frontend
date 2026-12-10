@@ -872,22 +872,16 @@ class _LoginPageState extends State<LoginPage> {
             fontWeight: FontWeight.w500,
           ),
           suffixIcon: isPassword
-              ? Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    IconButton(
-                      icon: Icon(
-                        isPasswordVisible ? Icons.visibility : Icons.visibility_off,
-                        color: Colors.white,
-                        size: isMobile ? 18 : 20,
-                      ),
-                      onPressed: onToggleVisibility,
+              ? Padding(
+                  padding: EdgeInsets.only(right: isMobile ? 4 : 8),
+                  child: IconButton(
+                    icon: Icon(
+                      isPasswordVisible ? Icons.visibility : Icons.visibility_off,
+                      color: Colors.white,
+                      size: isMobile ? 18 : 20,
                     ),
-                    Padding(
-                      padding: EdgeInsets.only(right: isMobile ? 12 : 15),
-                      child: Icon(Icons.lock, color: Colors.white, size: isMobile ? 20 : 22),
-                    ),
-                  ],
+                    onPressed: onToggleVisibility,
+                  ),
                 )
               : Padding(
                   padding: EdgeInsets.only(right: isMobile ? 12 : 15),
