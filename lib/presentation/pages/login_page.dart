@@ -139,8 +139,8 @@ class _LoginPageState extends State<LoginPage> {
           // Register device FCM token for push notifications
           FcmService.updateTokenForUser(data['user']['id']);
 
-          Navigator.pushReplacement(
-            context, 
+          Navigator.pushAndRemoveUntil(
+            context,
             MaterialPageRoute(
               builder: (_) => AdminDashboard(
                 showLoginSuccess: true,
@@ -150,6 +150,7 @@ class _LoginPageState extends State<LoginPage> {
                 initialViewMemberId: widget.redirectMemberId,
               ),
             ),
+            (route) => false,
           );
         }
       } else {
@@ -432,8 +433,8 @@ class _LoginPageState extends State<LoginPage> {
                             userRole: user['role'] ?? 3,
                           );
 
-                          Navigator.pushReplacement(
-                            context, 
+                          Navigator.pushAndRemoveUntil(
+                            context,
                             MaterialPageRoute(
                               builder: (_) => AdminDashboard(
                                 showLoginSuccess: true,
@@ -443,6 +444,7 @@ class _LoginPageState extends State<LoginPage> {
                                 initialViewMemberId: widget.redirectMemberId,
                               ),
                             ),
+                            (route) => false,
                           );
                         }
                       } else {

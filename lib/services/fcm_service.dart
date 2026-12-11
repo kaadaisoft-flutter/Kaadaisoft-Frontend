@@ -27,7 +27,20 @@ class FcmService {
         sound: true,
       );
 
-      await _setupToken();
+      final prefs = await SharedPreferences.getInstance();
+      if (prefs.get('userId') != null) {
+        if (!kIsWeb) {
+          await _firebaseMessaging.setAutoInitEnabled(true);
+        }
+        await _setupToken();
+      } else if (!kIsWeb) {
+        try {
+          await _firebaseMessaging.setAutoInitEnabled(false);
+          await _firebaseMessaging.deleteToken();
+        } catch (e) {
+          debugPrint("Error disabling FCM while logged out: $e");
+        }
+      }
 
       // Listen for token refreshes
       _firebaseMessaging.onTokenRefresh.listen((newToken) {
@@ -38,9 +51,15 @@ class FcmService {
       FirebaseMessaging.onBackgroundMessage(_firebaseMessagingBackgroundHandler);
 
       // Handle foreground messages
-      FirebaseMessaging.onMessage.listen((RemoteMessage message) {
+      FirebaseMessaging.onMessage.listen((RemoteMessage message) async {
         debugPrint('Got a message whilst in the foreground!');
         debugPrint('Message data: ${message.data}');
+
+        final p = await SharedPreferences.getInstance();
+        if (p.get('userId') == null) {
+          debugPrint('Ignoring foreground notification: user is logged out');
+          return;
+        }
 
         if (message.notification != null) {
           debugPrint('Message also contained a notification: ${message.notification}');
@@ -92,6 +111,7 @@ class FcmService {
   static Future<void> updateTokenForUser([dynamic explicitUserId]) async {
     if (kIsWeb) return; // FCM push notifications token update is for Android/iOS mobile apps
     try {
+      await _firebaseMessaging.setAutoInitEnabled(true);
       String? token = await _firebaseMessaging.getToken();
       if (token != null) {
         await _sendTokenToServer(token, explicitUserId: explicitUserId);
@@ -126,6 +146,33 @@ class FcmService {
       }
     } catch (e) {
       debugPrint("Error sending FCM token to server: $e");
+    }
+  }
+
+  static Future<void> clearTokenOnLogout(dynamic userId) async {
+    try {
+      if (userId != null) {
+        await http
+            .post(
+              Uri.parse('${ApiConfig.baseUrl}/api/update-fcm-token'),
+              headers: {'Content-Type': 'application/json'},
+              body: jsonEncode({
+                'user_id': userId,
+                'fcm_token': '',
+              }),
+            )
+            .timeout(const Duration(seconds: 4));
+      }
+    } catch (e) {
+      debugPrint("Error clearing FCM token on server: $e");
+    }
+    if (!kIsWeb) {
+      try {
+        await _firebaseMessaging.setAutoInitEnabled(false);
+        await _firebaseMessaging.deleteToken();
+      } catch (e) {
+        debugPrint("Error deleting local FCM token: $e");
+      }
     }
   }
 }

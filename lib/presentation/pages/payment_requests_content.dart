@@ -5,6 +5,7 @@ import 'package:http/http.dart' as http;
 import '../../utils/api_config.dart';
 import '../../utils/download_helper.dart';
 import '../widgets/custom_dialog.dart';
+import '../widgets/custom_dropdown_search.dart';
 import '../../l10n/app_localizations.dart';
 
 class PaymentRequestsContent extends StatefulWidget {
@@ -95,29 +96,120 @@ class _PaymentRequestsContentState extends State<PaymentRequestsContent> {
   }
 
   Future<void> _rejectRequest(int id) async {
-    bool confirm = await showDialog(
+    const List<String> rejectReasons = [
+      'Payment not received',
+      'Incorrect payment amount',
+      'Invalid or unclear payment receipt',
+      'Transaction ID / Reference mismatch',
+      'Duplicate payment submission',
+      'Cheque bounced / invalid cheque details',
+      'Others',
+    ];
+    String? selectedReason;
+    final reasonCtrl = TextEditingController();
+    String? errorText;
+    final String? rejectReason = await showDialog<String>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Confirm Rejection'),
-        content: const Text('Are you sure you want to reject this payment request?'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('Cancel'),
+      builder: (dialogCtx) => StatefulBuilder(
+        builder: (dialogCtx, setDialogState) => AlertDialog(
+          backgroundColor: Colors.white,
+          surfaceTintColor: Colors.transparent,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+          title: Row(
+            children: const [
+              Icon(Icons.cancel_outlined, color: Colors.red, size: 22),
+              SizedBox(width: 8),
+              Text(
+                'Confirm Rejection',
+                style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Color(0xFF2D1B18)),
+              ),
+            ],
           ),
-          ElevatedButton(
-            onPressed: () => Navigator.pop(context, true),
-            style: ElevatedButton.styleFrom(backgroundColor: Colors.red),
-            child: const Text('Reject', style: TextStyle(color: Colors.white)),
+          content: SizedBox(
+            width: 420,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'Are you sure you want to reject this payment request?',
+                  style: TextStyle(fontSize: 13, color: Colors.black54),
+                ),
+                const SizedBox(height: 16),
+                const Text(
+                  'Reject Reason *',
+                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Color(0xFF64748B)),
+                ),
+                const SizedBox(height: 6),
+                CustomDropdownSearch(
+                  label: '',
+                  hint: 'Select a reject reason',
+                  dropdownItems: rejectReasons,
+                  value: selectedReason,
+                  height: 45,
+                  onChanged: (val) {
+                    setDialogState(() {
+                      selectedReason = val;
+                      errorText = null;
+                    });
+                  },
+                ),
+                if (selectedReason != 'Others' && errorText != null) ...[
+                  const SizedBox(height: 6),
+                  Text(errorText!, style: const TextStyle(color: Colors.red, fontSize: 12)),
+                ],
+                if (selectedReason == 'Others') ...[
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: reasonCtrl,
+                    maxLines: 3,
+                    decoration: InputDecoration(
+                      labelText: 'Custom Reject Reason *',
+                      hintText: 'Enter reason for rejection',
+                      filled: true,
+                      fillColor: const Color(0xFFF8FAFC),
+                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+                      errorText: errorText,
+                    ),
+                  ),
+                ],
+              ],
+            ),
           ),
-        ],
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogCtx, null),
+              child: const Text('Cancel'),
+            ),
+            ElevatedButton(
+              onPressed: () {
+                if (selectedReason == null || selectedReason!.isEmpty) {
+                  setDialogState(() => errorText = 'Please select a reject reason');
+                  return;
+                }
+                final String finalReason = selectedReason == 'Others' ? reasonCtrl.text.trim() : selectedReason!;
+                if (finalReason.isEmpty) {
+                  setDialogState(() => errorText = 'Please enter a reject reason');
+                  return;
+                }
+                Navigator.pop(dialogCtx, finalReason);
+              },
+              style: ElevatedButton.styleFrom(backgroundColor: Colors.red),
+              child: const Text('Reject', style: TextStyle(color: Colors.white)),
+            ),
+          ],
+        ),
       ),
-    ) ?? false;
+    );
 
-    if (!confirm) return;
+    if (rejectReason == null || rejectReason.isEmpty) return;
 
     try {
-      final response = await http.post(Uri.parse(ApiConfig.rejectPaymentRequest(id)));
+      final response = await http.post(
+        Uri.parse(ApiConfig.rejectPaymentRequest(id)),
+        headers: {'Content-Type': 'application/json'},
+        body: jsonEncode({'reject_reason': rejectReason}),
+      );
       if (response.statusCode == 200) {
         if (mounted) {
           showStatusDialog(
@@ -418,8 +510,15 @@ class _PaymentRequestsContentState extends State<PaymentRequestsContent> {
             children: [
               IconButton(
                 onPressed: () => _viewReceipt(req['receipt_image_path']),
-                icon: const Icon(Icons.image, size: 18),
-                color: Colors.blue,
+                icon: Icon(
+                  (req['receipt_image_path']?.toString().toLowerCase() ?? '').endsWith('.pdf')
+                      ? Icons.picture_as_pdf
+                      : Icons.receipt_long,
+                  size: 18,
+                ),
+                color: (req['receipt_image_path']?.toString().toLowerCase() ?? '').endsWith('.pdf')
+                    ? Colors.red
+                    : Colors.blue,
                 tooltip: 'View Receipt',
                 constraints: const BoxConstraints(),
                 padding: const EdgeInsets.symmetric(horizontal: 6),

@@ -4,6 +4,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import 'package:http/http.dart' as http;
 
+import 'dart:async';
 import 'dart:convert';
 
 import '../../l10n/app_localizations.dart';
@@ -48,7 +49,8 @@ class MyDetailsContent extends StatefulWidget {
 
 
 
-class _MyDetailsContentState extends State<MyDetailsContent> {
+class _MyDetailsContentState extends State<MyDetailsContent> with WidgetsBindingObserver {
+  Timer? _syncTimer;
 
   Map<String, dynamic>? _userData;
 
@@ -81,6 +83,10 @@ class _MyDetailsContentState extends State<MyDetailsContent> {
   @override
 
   void dispose() {
+
+    WidgetsBinding.instance.removeObserver(this);
+
+    _syncTimer?.cancel();
 
     _treeScrollController.dispose();
 
@@ -276,6 +282,10 @@ class _MyDetailsContentState extends State<MyDetailsContent> {
 
                                 DataColumn(label: Text(isTamil ? 'செலுத்திய தொகை' : 'Paid Amount', style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.white))),
 
+                                DataColumn(label: Text(isTamil ? 'சரிபார்ப்பில்' : 'Pending Amount', style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.white))),
+
+                                DataColumn(label: Text(isTamil ? 'நிராகரிக்கப்பட்டது' : 'Rejected Amount', style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.white))),
+
                                 DataColumn(label: Text(isTamil ? 'நிலுவைத் தொகை' : 'Balance Amount', style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.white))),
 
                                 DataColumn(label: Text(isTamil ? 'நிலை' : 'Status', style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.white))),
@@ -296,6 +306,14 @@ class _MyDetailsContentState extends State<MyDetailsContent> {
 
                                 final bool isPartial = statusRaw == 'PARTIALLY PAID';
 
+                                final bool isUnderReview = statusRaw == 'UNDER REVIEW';
+
+                                final bool isRejected = statusRaw == 'REJECTED';
+
+                                final double pendingAmt = double.tryParse(row['PendingAmount']?.toString() ?? '0') ?? 0;
+
+                                final double rejectedAmt = double.tryParse(row['RejectedAmount']?.toString() ?? '0') ?? 0;
+
 
 
                                 String statusText = row['status'] ?? 'UNKNOWN';
@@ -309,6 +327,14 @@ class _MyDetailsContentState extends State<MyDetailsContent> {
                                   } else if (isPartial) {
 
                                     statusText = 'பகுதி செலுத்தப்பட்டது';
+
+                                  } else if (isUnderReview) {
+
+                                    statusText = 'சரிபார்ப்பில் உள்ளது';
+
+                                  } else if (isRejected) {
+
+                                    statusText = 'நிராகரிக்கப்பட்டது';
 
                                   } else if (statusRaw == 'UNPAID') {
 
@@ -334,6 +360,16 @@ class _MyDetailsContentState extends State<MyDetailsContent> {
 
                                   DataCell(Text('₹${row['PaidAmount']?.toString() ?? '0'}')),
 
+                                  DataCell(Text(
+                                    '₹${pendingAmt.toStringAsFixed(0)}',
+                                    style: TextStyle(color: pendingAmt > 0 ? Colors.orange.shade800 : Colors.black87, fontWeight: pendingAmt > 0 ? FontWeight.w600 : FontWeight.normal),
+                                  )),
+
+                                  DataCell(Text(
+                                    '₹${rejectedAmt.toStringAsFixed(0)}',
+                                    style: TextStyle(color: rejectedAmt > 0 ? Colors.red.shade700 : Colors.black87, fontWeight: rejectedAmt > 0 ? FontWeight.w600 : FontWeight.normal),
+                                  )),
+
                                   DataCell(Text('₹${row['BalanceAmount']?.toString() ?? '0'}')),
 
                                   DataCell(
@@ -348,7 +384,11 @@ class _MyDetailsContentState extends State<MyDetailsContent> {
 
                                             ? const Color(0xFF2E7D32)
 
-                                            : (isPartial ? Colors.orange.shade800 : const Color(0xFF5D1712)),
+                                            : (isPartial
+                                                ? Colors.orange.shade800
+                                                : (isUnderReview
+                                                    ? Colors.amber.shade800
+                                                    : (isRejected ? Colors.red.shade700 : const Color(0xFF5D1712)))),
 
                                         borderRadius: BorderRadius.circular(4),
 
@@ -412,13 +452,26 @@ class _MyDetailsContentState extends State<MyDetailsContent> {
 
     super.initState();
 
+    WidgetsBinding.instance.addObserver(this);
+
     _fetchDetails();
 
+    _syncTimer = Timer.periodic(const Duration(seconds: 10), (_) {
+      if (mounted) _fetchDetails(silent: true);
+    });
+
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && mounted) {
+      _fetchDetails(silent: true);
+    }
   }
 
 
 
-  Future<void> _fetchDetails() async {
+  Future<void> _fetchDetails({bool silent = false}) async {
 
     try {
 
@@ -456,7 +509,9 @@ class _MyDetailsContentState extends State<MyDetailsContent> {
 
             _isLoading = false;
 
-            _imageTimestamp = DateTime.now().millisecondsSinceEpoch;
+            if (!silent) {
+              _imageTimestamp = DateTime.now().millisecondsSinceEpoch;
+            }
 
           });
 

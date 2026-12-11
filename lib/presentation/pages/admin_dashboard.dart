@@ -59,6 +59,9 @@ class _AdminDashboardState extends State<AdminDashboard> with SingleTickerProvid
   final List<String> _navigationHistory = [];
   AnimationController? _blinkController;
   bool _isSidebarCollapsed = false;
+  bool _isDrawerProfileExpanded = false;
+  int _pageRefreshCounter = 0;
+  bool _isRefreshingPage = false;
 
   static const List<Map<String, dynamic>> _sidebarSections = [
     {
@@ -165,11 +168,9 @@ class _AdminDashboardState extends State<AdminDashboard> with SingleTickerProvid
         _navigationHistory.add(_activeItem);
       }
       _activeItem = item;
-      if (clearSearch && _globalSearchController.text.isNotEmpty) {
+      if (clearSearch) {
         _globalSearchController.clear();
         _showMobileSearchBar = false;
-      }
-      if (clearSearch) {
         _submittedGlobalSearchQuery = '';
       }
       if (secId != null) {
@@ -177,7 +178,14 @@ class _AdminDashboardState extends State<AdminDashboard> with SingleTickerProvid
         _expandedSections.add(secId);
       }
     });
+    if (clearSearch) {
+      FocusManager.instance.primaryFocus?.unfocus();
+    }
     _saveActiveItem(item);
+    if (item == 'Dashboard') {
+      _fetchPaymentDetails();
+      _fetchStats();
+    }
   }
 
   void _handleSearchSubmit(String query) {
@@ -356,37 +364,42 @@ class _AdminDashboardState extends State<AdminDashboard> with SingleTickerProvid
   }
 
   Future<bool> _handleBackNavigation() async {
+    if (_activeItem == 'Dashboard') {
+      _navigationHistory.clear();
+      if (!kIsWeb) {
+        SystemNavigator.pop();
+      }
+      return false;
+    }
+
     if (_navigationHistory.isNotEmpty) {
       final prevItem = _navigationHistory.removeLast();
       final secId = _getSectionIdForTitle(prevItem);
       setState(() {
         _activeItem = prevItem;
-        if (_globalSearchController.text.isNotEmpty) {
-          _globalSearchController.clear();
-          _showMobileSearchBar = false;
-        }
+        _globalSearchController.clear();
+        _showMobileSearchBar = false;
         _submittedGlobalSearchQuery = '';
         if (secId != null) {
           _expandedSections.clear();
           _expandedSections.add(secId);
         }
       });
+      FocusManager.instance.primaryFocus?.unfocus();
       _saveActiveItem(_activeItem);
       return false; // Prevent system pop
-    } else if (_activeItem != 'Dashboard') {
+    } else {
       setState(() {
         _activeItem = 'Dashboard';
-        if (_globalSearchController.text.isNotEmpty) {
-          _globalSearchController.clear();
-          _showMobileSearchBar = false;
-        }
+        _globalSearchController.clear();
+        _showMobileSearchBar = false;
         _submittedGlobalSearchQuery = '';
         _expandedSections.clear();
       });
+      FocusManager.instance.primaryFocus?.unfocus();
       _saveActiveItem('Dashboard');
       return false; // Prevent system pop
     }
-    return true; // Allow system pop (exit app)
   }
 
 
@@ -442,8 +455,14 @@ class _AdminDashboardState extends State<AdminDashboard> with SingleTickerProvid
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (kIsWeb && state == AppLifecycleState.resumed) {
-      _checkWebSessionExpiry();
+    if (state == AppLifecycleState.resumed) {
+      if (kIsWeb) {
+        _checkWebSessionExpiry();
+      }
+      if (mounted) {
+        _fetchPaymentDetails();
+        _fetchStats();
+      }
     }
   }
 
@@ -455,6 +474,7 @@ class _AdminDashboardState extends State<AdminDashboard> with SingleTickerProvid
     _isSessionExpiring = true;
     _statsTimer?.cancel();
     _sessionWatchdogTimer?.cancel();
+    await FcmService.clearTokenOnLogout(widget.userId);
     await SessionManager.clearSession();
 
     if (!mounted) return;
@@ -487,7 +507,13 @@ class _AdminDashboardState extends State<AdminDashboard> with SingleTickerProvid
     if (kIsWeb) {
       WidgetsBinding.instance.addObserver(this);
       HardwareKeyboard.instance.addHandler(_handleHardwareKey);
-      _disposeWebWakeListener = registerWebWakeListener(_checkWebSessionExpiry);
+      _disposeWebWakeListener = registerWebWakeListener(() {
+        _checkWebSessionExpiry();
+        if (mounted) {
+          _fetchPaymentDetails();
+          _fetchStats();
+        }
+      });
       _sessionWatchdogTimer = Timer.periodic(
         const Duration(seconds: 30),
         (_) => _checkWebSessionExpiry(),
@@ -514,10 +540,11 @@ class _AdminDashboardState extends State<AdminDashboard> with SingleTickerProvid
     // Register or sync FCM token for current logged-in user
     FcmService.updateTokenForUser(widget.userId);
     
-    // Set up polling for stats (every 60 seconds to keep notification badges updated without spamming network)
-    _statsTimer = Timer.periodic(const Duration(seconds: 60), (timer) {
+    // Set up polling for stats and payment status (every 10 seconds to keep Member dashboard & badges in sync)
+    _statsTimer = Timer.periodic(const Duration(seconds: 10), (timer) {
       if (mounted) {
         _fetchStats();
+        _fetchPaymentDetails();
       }
     });
     
@@ -600,6 +627,27 @@ class _AdminDashboardState extends State<AdminDashboard> with SingleTickerProvid
       }
     } catch (e) {
       debugPrint('Error fetching member notifications: $e');
+    }
+  }
+
+  Future<void> _refreshCurrentPage() async {
+    if (_isRefreshingPage) return;
+    setState(() => _isRefreshingPage = true);
+    try {
+      if (_activeItem == 'Dashboard') {
+        await Future.wait([
+          _fetchStats(),
+          _fetchPaymentDetails(),
+          _fetchMyCoordinator(),
+        ]);
+      } else {
+        setState(() => _pageRefreshCounter++);
+        await _fetchStats();
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _isRefreshingPage = false);
+      }
     }
   }
 
@@ -750,23 +798,32 @@ class _AdminDashboardState extends State<AdminDashboard> with SingleTickerProvid
           showDialog(
             context: context,
             barrierDismissible: false,
-            builder: (context) => Dialog(
-              backgroundColor: Colors.transparent,
-              insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 20),
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 1000),
-                child: PaymentForm(
-                  memberData: userData,
-                  initialYear: year,
-                  initialEventId: eventId,
-                  onPaymentSuccess: () {
-                    _fetchPaymentDetails();
-                    _fetchStats();
-                    _fetchMyCoordinator();
-                  },
+            builder: (context) {
+              final isMobile = MediaQuery.of(context).size.width < 800;
+              return Dialog(
+                backgroundColor: Colors.transparent,
+                insetPadding: EdgeInsets.symmetric(
+                  horizontal: isMobile ? 12 : 20,
+                  vertical: isMobile ? 12 : 20,
                 ),
-              ),
-            ),
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(
+                    maxWidth: 1000,
+                    maxHeight: MediaQuery.of(context).size.height * 0.92,
+                  ),
+                  child: PaymentForm(
+                    memberData: userData,
+                    initialYear: year,
+                    initialEventId: eventId,
+                    onPaymentSuccess: () {
+                      _fetchPaymentDetails();
+                      _fetchStats();
+                      _fetchMyCoordinator();
+                    },
+                  ),
+                ),
+              );
+            },
           );
         }
       } else {
@@ -1116,10 +1173,30 @@ class _AdminDashboardState extends State<AdminDashboard> with SingleTickerProvid
         statusBarIconBrightness: Brightness.light, // White icons
         statusBarBrightness: Brightness.dark,      // For iOS
       ),
-      child: WillPopScope(
-        onWillPop: _handleBackNavigation,
+      child: PopScope(
+        canPop: false,
+        onPopInvokedWithResult: (didPop, result) {
+          if (didPop) return;
+          _handleBackNavigation();
+        },
         child: Scaffold(
         backgroundColor: const Color(0xFFF4F6F9),
+        onDrawerChanged: (isOpened) {
+          if (isOpened) {
+            FocusManager.instance.primaryFocus?.unfocus();
+            if (_showMobileSearchBar ||
+                _globalSearchController.text.isNotEmpty ||
+                _submittedGlobalSearchQuery.isNotEmpty) {
+              setState(() {
+                _showMobileSearchBar = false;
+                _globalSearchController.clear();
+                _submittedGlobalSearchQuery = '';
+              });
+            }
+          } else if (_isDrawerProfileExpanded) {
+            setState(() => _isDrawerProfileExpanded = false);
+          }
+        },
         drawer: isDesktop ? null : Drawer(
           child: _buildSidebar(),
         ),
@@ -1153,7 +1230,16 @@ class _AdminDashboardState extends State<AdminDashboard> with SingleTickerProvid
                       alignment: Alignment.topCenter,
                       child: SizedBox(
                         width: double.infinity,
-                        child: _buildMainContent(),
+                        child: RefreshIndicator(
+                          color: const Color(0xFF5D1712),
+                          backgroundColor: Colors.white,
+                          notificationPredicate: (notification) => notification.metrics.axis == Axis.vertical,
+                          onRefresh: _refreshCurrentPage,
+                          child: KeyedSubtree(
+                            key: ValueKey('${_activeItem}_$_pageRefreshCounter'),
+                            child: _buildMainContent(),
+                          ),
+                        ),
                       ),
                     ),
                   ),
@@ -1362,6 +1448,7 @@ class _AdminDashboardState extends State<AdminDashboard> with SingleTickerProvid
     final isMobile = MediaQuery.of(context).size.width < 600;
 
     return SingleChildScrollView(
+      physics: const AlwaysScrollableScrollPhysics(),
       padding: EdgeInsets.all(isMobile ? 12.0 : 24.0),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -2201,6 +2288,20 @@ class _AdminDashboardState extends State<AdminDashboard> with SingleTickerProvid
                       const SizedBox(width: 12),
                     ],
                     IconButton(
+                      icon: _isRefreshingPage
+                          ? const SizedBox(
+                              width: 18,
+                              height: 18,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: Colors.white,
+                              ),
+                            )
+                          : const Icon(Icons.refresh, color: Colors.white),
+                      tooltip: 'Refresh',
+                      onPressed: _isRefreshingPage ? null : _refreshCurrentPage,
+                    ),
+                    IconButton(
                       icon: Icon(
                         _showMobileSearchBar ? Icons.close : Icons.search,
                         color: Colors.white,
@@ -2210,8 +2311,12 @@ class _AdminDashboardState extends State<AdminDashboard> with SingleTickerProvid
                           _showMobileSearchBar = !_showMobileSearchBar;
                           if (!_showMobileSearchBar) {
                             _globalSearchController.clear();
+                            _submittedGlobalSearchQuery = '';
                           }
                         });
+                        if (!_showMobileSearchBar) {
+                          FocusManager.instance.primaryFocus?.unfocus();
+                        }
                       },
                     ),
                   ],
@@ -2430,15 +2535,6 @@ class _AdminDashboardState extends State<AdminDashboard> with SingleTickerProvid
     if (_isNotificationsDialogOpen) return;
     _isNotificationsDialogOpen = true;
     try {
-      if (_memberUnreadCount > 0) {
-        http.post(Uri.parse('${ApiConfig.baseUrl}/api/notifications/mark-read/${widget.userId}'));
-        if (mounted) {
-          setState(() {
-            _memberUnreadCount = 0;
-          });
-        }
-      }
-
       await _fetchMemberNotifications();
       if (!mounted) return;
 
@@ -2447,6 +2543,262 @@ class _AdminDashboardState extends State<AdminDashboard> with SingleTickerProvid
       builder: (context) {
         return StatefulBuilder(
           builder: (context, setDialogState) {
+            final unreadNotifications = _memberNotifications.where((n) => n['is_read'] != true).toList();
+            final readNotifications = _memberNotifications.where((n) => n['is_read'] == true).toList();
+
+            Widget buildNotificationItem(dynamic item, bool isUnread) {
+              final title = item['title'] ?? 'Notification';
+              final message = item['message'] ?? '';
+              final rejectReason = item['reject_reason'] ?? '';
+              final createdAtRaw = item['created_at'];
+              String createdAt = '';
+              if (createdAtRaw != null) {
+                try {
+                  createdAt = DateFormat('dd MMM yyyy, hh:mm a').format(DateTime.parse(createdAtRaw.toString()).toLocal());
+                } catch (_) {}
+              }
+              final bool isRejected = title.toString().toLowerCase().contains('reject');
+
+              return InkWell(
+                borderRadius: BorderRadius.circular(8),
+                onTap: () async {
+                  if (isUnread) {
+                    final notifId = item['id'] ?? item['Id'] ?? item['ID'];
+                    setDialogState(() {
+                      item['is_read'] = true;
+                    });
+                    setState(() {
+                      _memberUnreadCount = _memberNotifications.where((n) => n['is_read'] != true).length;
+                    });
+                    if (notifId != null) {
+                      try {
+                        await http.post(Uri.parse('${ApiConfig.baseUrl}/api/notifications/mark-read-item/$notifId'));
+                      } catch (e) {
+                        debugPrint('Error marking notification as read: $e');
+                      }
+                    }
+                  }
+                  if (!context.mounted) return;
+                  await showDialog(
+                    context: context,
+                    builder: (detailCtx) => AlertDialog(
+                      backgroundColor: Colors.white,
+                      surfaceTintColor: Colors.transparent,
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                      title: Row(
+                        children: [
+                          Icon(
+                            isRejected ? Icons.cancel : Icons.notifications_active,
+                            color: isRejected ? Colors.red : const Color(0xFF5D1712),
+                            size: 22,
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              title,
+                              style: TextStyle(
+                                color: isRejected ? Colors.red.shade900 : const Color(0xFF2D1B18),
+                                fontWeight: FontWeight.bold,
+                                fontSize: 16,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      content: SingleChildScrollView(
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            if (createdAt.isNotEmpty) ...[
+                              Text(createdAt, style: const TextStyle(fontSize: 11, color: Colors.black54)),
+                              const SizedBox(height: 10),
+                            ],
+                            if (message.toString().isNotEmpty)
+                              Text(message.toString(), style: const TextStyle(fontSize: 14, color: Colors.black87, height: 1.4)),
+                            if (rejectReason.toString().trim().isNotEmpty) ...[
+                              const SizedBox(height: 12),
+                              Container(
+                                width: double.infinity,
+                                padding: const EdgeInsets.all(10),
+                                decoration: BoxDecoration(
+                                  color: Colors.red.shade50,
+                                  borderRadius: BorderRadius.circular(8),
+                                  border: Border.all(color: Colors.red.shade200),
+                                ),
+                                child: RichText(
+                                  text: TextSpan(
+                                    children: [
+                                      const TextSpan(
+                                        text: 'Reason: ',
+                                        style: TextStyle(fontWeight: FontWeight.bold, color: Colors.red, fontSize: 13),
+                                      ),
+                                      TextSpan(
+                                        text: rejectReason.toString(),
+                                        style: const TextStyle(color: Colors.black87, fontSize: 13),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                      actions: [
+                        TextButton(
+                          onPressed: () => Navigator.pop(detailCtx),
+                          child: const Text('Close', style: TextStyle(color: Color(0xFF5D1712))),
+                        ),
+                      ],
+                    ),
+                  );
+                },
+                child: Container(
+                  margin: const EdgeInsets.only(bottom: 8),
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: isRejected
+                        ? Colors.red.shade50
+                        : (isUnread ? const Color(0xFFFFF8E1) : const Color(0xFFF8FAFC)),
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(
+                      color: isRejected
+                          ? Colors.red.shade200
+                          : (isUnread ? const Color(0xFF5D1712).withValues(alpha: 0.3) : Colors.black12),
+                    ),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          if (isUnread) ...[
+                            Container(
+                              width: 8,
+                              height: 8,
+                              decoration: const BoxDecoration(
+                                color: Color(0xFF5D1712),
+                                shape: BoxShape.circle,
+                              ),
+                            ),
+                            const SizedBox(width: 6),
+                          ],
+                          Icon(
+                            isRejected ? Icons.cancel : Icons.check_circle,
+                            color: isRejected ? Colors.red : Colors.green,
+                            size: 18,
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              title,
+                              style: TextStyle(
+                                fontWeight: isUnread ? FontWeight.bold : FontWeight.w600,
+                                fontSize: 14,
+                                color: isRejected ? Colors.red.shade900 : const Color(0xFF2D1B18),
+                              ),
+                            ),
+                          ),
+                          if (createdAt.isNotEmpty) ...[
+                            Text(
+                              createdAt,
+                              style: const TextStyle(fontSize: 10, color: Colors.black45),
+                            ),
+                            const SizedBox(width: 4),
+                          ],
+                          IconButton(
+                            icon: const Icon(Icons.delete_outline, size: 18, color: Colors.black45),
+                            padding: EdgeInsets.zero,
+                            constraints: const BoxConstraints(),
+                            tooltip: 'Delete Notification',
+                            onPressed: () async {
+                              final notifId = item['id'] ?? item['Id'] ?? item['ID'];
+                              if (notifId != null) {
+                                try {
+                                  final res = await http.delete(Uri.parse('${ApiConfig.baseUrl}/api/notifications/$notifId'));
+                                  debugPrint('Delete notification status: ${res.statusCode} ${res.body}');
+                                } catch (e) {
+                                  debugPrint('Error deleting notification: $e');
+                                }
+                              }
+                              setDialogState(() {
+                                _memberNotifications.remove(item);
+                              });
+                              setState(() {
+                                _memberUnreadCount = _memberNotifications.where((n) => n['is_read'] != true).length;
+                              });
+                            },
+                          ),
+                        ],
+                      ),
+                      if (message.isNotEmpty) ...[
+                        const SizedBox(height: 6),
+                        Text(
+                          message,
+                          style: TextStyle(
+                            fontSize: 13,
+                            color: isUnread ? Colors.black87 : Colors.black54,
+                          ),
+                        ),
+                      ],
+                      if (rejectReason.toString().trim().isNotEmpty) ...[
+                        const SizedBox(height: 8),
+                        Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.all(8),
+                          decoration: BoxDecoration(
+                            color: Colors.white,
+                            borderRadius: BorderRadius.circular(6),
+                            border: Border.all(color: Colors.red.shade300),
+                          ),
+                          child: RichText(
+                            text: TextSpan(
+                              children: [
+                                const TextSpan(
+                                  text: 'Reason: ',
+                                  style: TextStyle(fontWeight: FontWeight.bold, color: Colors.red, fontSize: 12),
+                                ),
+                                TextSpan(
+                                  text: rejectReason.toString(),
+                                  style: const TextStyle(color: Colors.black87, fontSize: 12),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              );
+            }
+
+            Widget buildSectionHeader(String label, int count, Color dotColor) {
+              return Padding(
+                padding: const EdgeInsets.only(top: 6, bottom: 8),
+                child: Row(
+                  children: [
+                    Container(
+                      width: 8,
+                      height: 8,
+                      decoration: BoxDecoration(color: dotColor, shape: BoxShape.circle),
+                    ),
+                    const SizedBox(width: 8),
+                    Text(
+                      '$label ($count)',
+                      style: const TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.bold,
+                        color: Color(0xFF5D1712),
+                        letterSpacing: 0.3,
+                      ),
+                    ),
+                  ],
+                ),
+              );
+            }
+
             return AlertDialog(
               backgroundColor: Colors.white,
               surfaceTintColor: Colors.transparent,
@@ -2484,125 +2836,56 @@ class _AdminDashboardState extends State<AdminDashboard> with SingleTickerProvid
                         constraints: BoxConstraints(
                           maxHeight: MediaQuery.of(context).size.height * 0.6,
                         ),
-                        child: ListView.separated(
+                        child: ListView(
                           shrinkWrap: true,
-                          itemCount: _memberNotifications.length,
-                          separatorBuilder: (_, __) => const Divider(height: 12),
-                          itemBuilder: (context, index) {
-                            final item = _memberNotifications[index];
-                            final title = item['title'] ?? 'Notification';
-                            final message = item['message'] ?? '';
-                            final rejectReason = item['reject_reason'] ?? '';
-                            final createdAtRaw = item['created_at'];
-                            String createdAt = '';
-                            if (createdAtRaw != null) {
-                              try {
-                                createdAt = DateFormat('dd MMM yyyy, hh:mm a').format(DateTime.parse(createdAtRaw.toString()).toLocal());
-                              } catch (_) {}
-                            }
-                            final bool isRejected = title.toString().toLowerCase().contains('reject');
-
-                            return Container(
-                              padding: const EdgeInsets.all(12),
-                              decoration: BoxDecoration(
-                                color: isRejected ? Colors.red.shade50 : const Color(0xFFF8FAFC),
-                                borderRadius: BorderRadius.circular(8),
-                                border: Border.all(
-                                  color: isRejected ? Colors.red.shade200 : Colors.black12,
+                          children: [
+                            buildSectionHeader('Unread', unreadNotifications.length, Colors.red),
+                            if (unreadNotifications.isEmpty)
+                              const Padding(
+                                padding: EdgeInsets.only(bottom: 12),
+                                child: Text(
+                                  'No unread notifications.',
+                                  style: TextStyle(fontSize: 12, color: Colors.black45),
                                 ),
-                              ),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Row(
-                                    children: [
-                                      Icon(
-                                        isRejected ? Icons.cancel : Icons.check_circle,
-                                        color: isRejected ? Colors.red : Colors.green,
-                                        size: 18,
-                                      ),
-                                      const SizedBox(width: 8),
-                                      Expanded(
-                                        child: Text(
-                                          title,
-                                          style: TextStyle(
-                                            fontWeight: FontWeight.bold,
-                                            fontSize: 14,
-                                            color: isRejected ? Colors.red.shade900 : const Color(0xFF2D1B18),
-                                          ),
-                                        ),
-                                      ),
-                                      if (createdAt.isNotEmpty) ...[
-                                        Text(
-                                          createdAt,
-                                          style: const TextStyle(fontSize: 10, color: Colors.black45),
-                                        ),
-                                        const SizedBox(width: 4),
-                                      ],
-                                      IconButton(
-                                        icon: const Icon(Icons.delete_outline, size: 18, color: Colors.black45),
-                                        padding: EdgeInsets.zero,
-                                        constraints: const BoxConstraints(),
-                                        tooltip: 'Delete Notification',
-                                        onPressed: () async {
-                                          final notifId = item['id'] ?? item['Id'] ?? item['ID'];
-                                          if (notifId != null) {
-                                            try {
-                                              final res = await http.delete(Uri.parse('${ApiConfig.baseUrl}/api/notifications/$notifId'));
-                                              debugPrint('Delete notification status: ${res.statusCode} ${res.body}');
-                                            } catch (e) {
-                                              debugPrint('Error deleting notification: $e');
-                                            }
-                                          }
-                                          setDialogState(() {
-                                            _memberNotifications.removeAt(index);
-                                          });
-                                          setState(() {});
-                                        },
-                                      ),
-                                    ],
-                                  ),
-                                  if (message.isNotEmpty) ...[
-                                    const SizedBox(height: 6),
-                                    Text(
-                                      message,
-                                      style: const TextStyle(fontSize: 13, color: Colors.black87),
-                                    ),
-                                  ],
-                                  if (rejectReason.toString().trim().isNotEmpty) ...[
-                                    const SizedBox(height: 8),
-                                    Container(
-                                      width: double.infinity,
-                                      padding: const EdgeInsets.all(8),
-                                      decoration: BoxDecoration(
-                                        color: Colors.white,
-                                        borderRadius: BorderRadius.circular(6),
-                                        border: Border.all(color: Colors.red.shade300),
-                                      ),
-                                      child: RichText(
-                                        text: TextSpan(
-                                          children: [
-                                            const TextSpan(
-                                              text: 'Reason: ',
-                                              style: TextStyle(fontWeight: FontWeight.bold, color: Colors.red, fontSize: 12),
-                                            ),
-                                            TextSpan(
-                                              text: rejectReason.toString(),
-                                              style: const TextStyle(color: Colors.black87, fontSize: 12),
-                                            ),
-                                          ],
-                                        ),
-                                      ),
-                                    ),
-                                  ],
-                                ],
-                              ),
-                            );
-                          },
+                              )
+                            else
+                              ...unreadNotifications.map((item) => buildNotificationItem(item, true)),
+                            const Divider(height: 16),
+                            buildSectionHeader('Read', readNotifications.length, Colors.green),
+                            if (readNotifications.isEmpty)
+                              const Padding(
+                                padding: EdgeInsets.only(bottom: 8),
+                                child: Text(
+                                  'No read notifications.',
+                                  style: TextStyle(fontSize: 12, color: Colors.black45),
+                                ),
+                              )
+                            else
+                              ...readNotifications.map((item) => buildNotificationItem(item, false)),
+                          ],
                         ),
                       ),
               ),
               actions: [
+                if (unreadNotifications.isNotEmpty)
+                  TextButton(
+                    onPressed: () async {
+                      setDialogState(() {
+                        for (final item in _memberNotifications) {
+                          item['is_read'] = true;
+                        }
+                      });
+                      setState(() {
+                        _memberUnreadCount = 0;
+                      });
+                      try {
+                        await http.post(Uri.parse('${ApiConfig.baseUrl}/api/notifications/mark-read/${widget.userId}'));
+                      } catch (e) {
+                        debugPrint('Error marking all notifications as read: $e');
+                      }
+                    },
+                    child: const Text('Mark All Read', style: TextStyle(color: Color(0xFF5D1712))),
+                  ),
                 if (_memberNotifications.isNotEmpty)
                   TextButton(
                     onPressed: () async {
@@ -2614,7 +2897,9 @@ class _AdminDashboardState extends State<AdminDashboard> with SingleTickerProvid
                       setDialogState(() {
                         _memberNotifications.clear();
                       });
-                      setState(() {});
+                      setState(() {
+                        _memberUnreadCount = 0;
+                      });
                     },
                     child: const Text('Clear All', style: TextStyle(color: Colors.red)),
                   ),
@@ -2693,6 +2978,7 @@ class _AdminDashboardState extends State<AdminDashboard> with SingleTickerProvid
     if (confirm == true) {
       _statsTimer?.cancel();
       _sessionWatchdogTimer?.cancel();
+      await FcmService.clearTokenOnLogout(widget.userId);
       final prefs = await SharedPreferences.getInstance();
       await SessionManager.clearSession(prefs);
       if (mounted) {
@@ -2705,8 +2991,124 @@ class _AdminDashboardState extends State<AdminDashboard> with SingleTickerProvid
   }
 
   Widget _buildProfileMenu({bool inDrawer = false}) {
+    if (inDrawer) {
+      return Container(
+        decoration: BoxDecoration(
+          color: Colors.white.withValues(alpha: 0.06),
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(color: Colors.white.withValues(alpha: 0.10)),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            InkWell(
+              onTap: () => setState(() => _isDrawerProfileExpanded = !_isDrawerProfileExpanded),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                child: Row(
+                  children: [
+                    const CircleAvatar(
+                      radius: 20,
+                      backgroundColor: Color(0xFF5D1712),
+                      child: Icon(Icons.person, color: Colors.white, size: 22),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            widget.userName,
+                            style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 15),
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            widget.userRole == 2
+                                ? 'COORDINATOR'
+                                : (widget.userRole == 3 ? (AppLocalizations.of(context)?.memberRole.toUpperCase() ?? 'MEMBER') : 'MANAGER'),
+                            style: const TextStyle(color: Colors.cyan, fontSize: 11, fontWeight: FontWeight.bold),
+                          ),
+                        ],
+                      ),
+                    ),
+                    Icon(
+                      _isDrawerProfileExpanded ? Icons.keyboard_arrow_up : Icons.keyboard_arrow_down,
+                      color: Colors.white70,
+                      size: 22,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            AnimatedCrossFade(
+              duration: const Duration(milliseconds: 200),
+              crossFadeState: _isDrawerProfileExpanded ? CrossFadeState.showSecond : CrossFadeState.showFirst,
+              firstChild: const SizedBox(width: double.infinity, height: 0),
+              secondChild: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Divider(color: Colors.white12, height: 1),
+                  InkWell(
+                    onTap: () {
+                      setState(() => _isDrawerProfileExpanded = false);
+                      Navigator.of(context).pop();
+                      _showChangePasswordDialog();
+                    },
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                      child: Row(
+                        children: [
+                          const Icon(Icons.key_outlined, size: 18, color: Color(0xFFFFD54F)),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Text(
+                              AppLocalizations.of(context)?.changePassword ?? 'Change Password',
+                              style: const TextStyle(fontSize: 14, color: Colors.white, fontWeight: FontWeight.w500),
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  const Divider(color: Colors.white12, height: 1, indent: 14, endIndent: 14),
+                  InkWell(
+                    onTap: () {
+                      setState(() => _isDrawerProfileExpanded = false);
+                      Navigator.of(context).pop();
+                      _handleLogout();
+                    },
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                      child: Row(
+                        children: [
+                          const Icon(Icons.logout, size: 18, color: Color(0xFFFF8A80)),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Text(
+                              AppLocalizations.of(context)?.logout ?? 'Logout',
+                              style: const TextStyle(fontSize: 14, color: Color(0xFFFF8A80), fontWeight: FontWeight.w600),
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
     return PopupMenuButton<String>(
-      offset: const Offset(0, 50),
+      position: PopupMenuPosition.under,
+      offset: const Offset(0, 8),
       color: Colors.white,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
       onSelected: (value) async {
@@ -2738,66 +3140,29 @@ class _AdminDashboardState extends State<AdminDashboard> with SingleTickerProvid
           ),
         ),
       ],
-      child: inDrawer 
-        ? Container(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-            decoration: BoxDecoration(
-              color: Colors.white.withOpacity(0.05),
-              borderRadius: BorderRadius.circular(8),
-            ),
-            child: Row(
-              children: [
-                const CircleAvatar(
-                  radius: 20,
-                  backgroundColor: const Color(0xFF5D1712),
-                  child: Icon(Icons.person, color: Colors.white, size: 24),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        widget.userName, 
-                        style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 15),
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        widget.userRole == 2 ? 'COORDINATOR' : (widget.userRole == 3 ? (AppLocalizations.of(context)?.memberRole.toUpperCase() ?? 'MEMBER') : 'MANAGER'), 
-                        style: TextStyle(color: Colors.cyan, fontSize: 11, fontWeight: FontWeight.bold)
-                      ),
-                    ],
-                  ),
-                ),
-                const Icon(Icons.keyboard_arrow_down, color: Colors.white54, size: 20),
-              ],
-            ),
-          )
-        : Row(
-            mainAxisSize: MainAxisSize.min,
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            crossAxisAlignment: CrossAxisAlignment.end,
             children: [
-              Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                crossAxisAlignment: CrossAxisAlignment.end,
-                children: [
-                  Text(widget.userName, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 15)),
-                  Text(
-                    widget.userRole == 2 ? 'COORDINATOR' : (widget.userRole == 3 ? 'MEMBER' : 'MANAGER'), 
-                    style: const TextStyle(color: Colors.white54, fontSize: 11, fontWeight: FontWeight.bold)
-                  ),
-                ],
+              Text(widget.userName, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 15)),
+              Text(
+                widget.userRole == 2 ? 'COORDINATOR' : (widget.userRole == 3 ? 'MEMBER' : 'MANAGER'), 
+                style: const TextStyle(color: Colors.white54, fontSize: 11, fontWeight: FontWeight.bold)
               ),
-              const SizedBox(width: 12),
-              const CircleAvatar(
-                radius: 20,
-                backgroundColor: const Color(0xFF5D1712),
-                child: Icon(Icons.person, color: Colors.white, size: 24),
-              ),
-              const Icon(Icons.keyboard_arrow_down, color: Colors.white54, size: 20),
             ],
           ),
+          const SizedBox(width: 12),
+          const CircleAvatar(
+            radius: 20,
+            backgroundColor: const Color(0xFF5D1712),
+            child: Icon(Icons.person, color: Colors.white, size: 24),
+          ),
+          const Icon(Icons.keyboard_arrow_down, color: Colors.white54, size: 20),
+        ],
+      ),
     );
   }
 
@@ -3200,81 +3565,152 @@ class _AdminDashboardState extends State<AdminDashboard> with SingleTickerProvid
       return const SizedBox.shrink();
     }
 
+    final isMobile = MediaQuery.of(context).size.width < 600;
+    final formattedAmount = NumberFormat.currency(locale: 'en_IN', symbol: '₹').format(amount);
+
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.all(20),
+      padding: EdgeInsets.all(isMobile ? 16 : 20),
       decoration: BoxDecoration(
         gradient: const LinearGradient(
-          colors: [const Color(0xFF2D1B18), const Color(0xFF2D1B18)],
+          colors: [Color(0xFF2D1B18), Color(0xFF2D1B18)],
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
         ),
         borderRadius: BorderRadius.circular(16),
         boxShadow: [
           BoxShadow(
-            color: const Color(0xFF2D1B18).withOpacity(0.25),
+            color: const Color(0xFF2D1B18).withValues(alpha: 0.25),
             blurRadius: 16,
             offset: const Offset(0, 8),
           ),
         ],
       ),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          Expanded(
-            child: Row(
+      child: isMobile
+          ? Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Container(
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: Colors.white.withOpacity(0.1),
-                    shape: BoxShape.circle,
-                  ),
-                  child: const Icon(
-                    Icons.account_balance_wallet_outlined,
-                    color: Colors.white,
-                    size: 24,
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.center,
+                  children: [
+                    Container(
+                      width: 40,
+                      height: 40,
+                      decoration: BoxDecoration(
+                        color: Colors.white.withValues(alpha: 0.1),
+                        shape: BoxShape.circle,
+                      ),
+                      child: const Icon(
+                        Icons.account_balance_wallet_outlined,
+                        color: Colors.white,
+                        size: 20,
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            title,
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 12,
+                              fontWeight: FontWeight.bold,
+                              letterSpacing: 0.8,
+                            ),
+                          ),
+                          const SizedBox(height: 3),
+                          Text(
+                            subtitle,
+                            style: const TextStyle(
+                              color: Colors.white70,
+                              fontSize: 11.5,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                const Divider(color: Colors.white12, height: 1),
+                const SizedBox(height: 10),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      formattedAmount,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 24,
+                        fontWeight: FontWeight.w900,
+                        letterSpacing: 0.5,
+                      ),
+                    ),
                   ),
                 ),
-                const SizedBox(width: 16),
+              ],
+            )
+          : Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
                 Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+                  child: Row(
                     children: [
-                      Text(
-                        title,
-                        style: const TextStyle(
+                      Container(
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: Colors.white.withValues(alpha: 0.1),
+                          shape: BoxShape.circle,
+                        ),
+                        child: const Icon(
+                          Icons.account_balance_wallet_outlined,
                           color: Colors.white,
-                          fontSize: 12,
-                          fontWeight: FontWeight.bold,
-                          letterSpacing: 1,
+                          size: 24,
                         ),
                       ),
-                      const SizedBox(height: 4),
-                      Text(
-                        subtitle,
-                        style: TextStyle(
-                          color: Colors.white.withOpacity(0.6),
-                          fontSize: 11,
+                      const SizedBox(width: 16),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              title,
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 12,
+                                fontWeight: FontWeight.bold,
+                                letterSpacing: 1,
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              subtitle,
+                              style: TextStyle(
+                                color: Colors.white.withValues(alpha: 0.6),
+                                fontSize: 11,
+                              ),
+                            ),
+                          ],
                         ),
                       ),
                     ],
                   ),
                 ),
+                const SizedBox(width: 16),
+                Text(
+                  formattedAmount,
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 22,
+                    fontWeight: FontWeight.w900,
+                    letterSpacing: 0.5,
+                  ),
+                ),
               ],
             ),
-          ),
-          Text(
-            NumberFormat.currency(locale: 'en_IN', symbol: '₹').format(amount),
-            style: const TextStyle(
-              color: Colors.white,
-              fontSize: 22,
-              fontWeight: FontWeight.w900,
-              letterSpacing: 0.5,
-            ),
-          ),
-        ],
-      ),
     );
   }
 
@@ -3290,6 +3726,8 @@ class _AdminDashboardState extends State<AdminDashboard> with SingleTickerProvid
     final year = payment['year'];
 
     final hasPending = payment['has_pending'] == 1 || payment['has_pending'] == true || payment['has_pending']?.toString() == '1';
+    final pendingAmount = double.tryParse(payment['pending_amount']?.toString() ?? '0.0') ?? 0.0;
+    final remainingPayable = (balance - pendingAmount) > 0 ? (balance - pendingAmount) : 0.0;
 
     final Color badgeBgColor = hasPending
         ? const Color(0xFFFFF3E0)
@@ -3327,11 +3765,11 @@ class _AdminDashboardState extends State<AdminDashboard> with SingleTickerProvid
             onTap: () {
               if (isPaid) {
                 _showReceiptDialog(eventId);
-              } else if (hasPending) {
+              } else if (hasPending && remainingPayable <= 0) {
                 showStatusDialog(
                   context,
                   title: 'Payment Under Verification',
-                  message: 'Your payment details for this event have been submitted and are currently pending verification by the manager. Once approved, your payment status and balance will be updated automatically.',
+                  message: 'The full remaining balance for this event has been submitted and is currently pending verification by the manager. Once approved, your payment status and balance will be updated automatically.',
                   type: DialogType.warning,
                 );
               } else {
@@ -3420,15 +3858,20 @@ class _AdminDashboardState extends State<AdminDashboard> with SingleTickerProvid
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          Text(
-                            AppLocalizations.of(context)?.taxAmount ?? 'TAX AMOUNT',
-                            style: const TextStyle(
-                              fontSize: 11,
-                              color: Colors.black45,
-                              fontWeight: FontWeight.w600,
-                              letterSpacing: 0.5,
+                          Expanded(
+                            child: Text(
+                              AppLocalizations.of(context)?.taxAmount ?? 'TAX AMOUNT',
+                              style: const TextStyle(
+                                fontSize: 11,
+                                color: Colors.black45,
+                                fontWeight: FontWeight.w600,
+                                letterSpacing: 0.5,
+                              ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
                             ),
                           ),
+                          const SizedBox(width: 12),
                           Text(
                             '₹${tax.toStringAsFixed(2)}',
                             style: const TextStyle(
@@ -3443,15 +3886,20 @@ class _AdminDashboardState extends State<AdminDashboard> with SingleTickerProvid
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          Text(
-                            AppLocalizations.of(context)?.paidAmount ?? 'PAID AMOUNT',
-                            style: const TextStyle(
-                              fontSize: 11,
-                              color: Colors.black45,
-                              fontWeight: FontWeight.w600,
-                              letterSpacing: 0.5,
+                          Expanded(
+                            child: Text(
+                              AppLocalizations.of(context)?.paidAmount ?? 'PAID AMOUNT',
+                              style: const TextStyle(
+                                fontSize: 11,
+                                color: Colors.black45,
+                                fontWeight: FontWeight.w600,
+                                letterSpacing: 0.5,
+                              ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
                             ),
                           ),
+                          const SizedBox(width: 12),
                           Text(
                             '₹${paidAmount.toStringAsFixed(2)}',
                             style: const TextStyle(
@@ -3466,15 +3914,20 @@ class _AdminDashboardState extends State<AdminDashboard> with SingleTickerProvid
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          Text(
-                            AppLocalizations.of(context)?.balanceAmount ?? 'BALANCE AMOUNT',
-                            style: const TextStyle(
-                              fontSize: 11,
-                              color: Colors.black45,
-                              fontWeight: FontWeight.w600,
-                              letterSpacing: 0.5,
+                          Expanded(
+                            child: Text(
+                              AppLocalizations.of(context)?.balanceAmount ?? 'BALANCE AMOUNT',
+                              style: const TextStyle(
+                                fontSize: 11,
+                                color: Colors.black45,
+                                fontWeight: FontWeight.w600,
+                                letterSpacing: 0.5,
+                              ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
                             ),
                           ),
+                          const SizedBox(width: 12),
                           Text(
                             '₹${balance.toStringAsFixed(2)}',
                             style: TextStyle(

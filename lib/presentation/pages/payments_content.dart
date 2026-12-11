@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
@@ -16,6 +17,7 @@ import 'update_details_content.dart';
 import 'package:intl/intl.dart';
 import '../../l10n/app_localizations.dart';
 import '../widgets/bulk_upload_dialog.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 class PaymentsContent extends StatefulWidget {
   final int? userId;
@@ -28,7 +30,8 @@ class PaymentsContent extends StatefulWidget {
   State<PaymentsContent> createState() => _PaymentsContentState();
 }
 
-class _PaymentsContentState extends State<PaymentsContent> {
+class _PaymentsContentState extends State<PaymentsContent> with WidgetsBindingObserver {
+  Timer? _syncTimer;
   List<dynamic> _members = [];
   List<dynamic> _fullFilteredMembers = [];
   bool _isLoading = true;
@@ -64,6 +67,7 @@ class _PaymentsContentState extends State<PaymentsContent> {
   final int _itemsPerPage = 10;
   final ScrollController _horizontalScrollController = ScrollController();
   final TextEditingController _searchController = TextEditingController();
+  String _activeGlobalSearch = '';
 
   // Column Widths
   final double colSno = 50;
@@ -81,17 +85,30 @@ class _PaymentsContentState extends State<PaymentsContent> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     if (widget.globalSearchQuery != null) {
-      _searchController.text = widget.globalSearchQuery!;
+      _activeGlobalSearch = widget.globalSearchQuery!.trim();
     }
     _fetchInitialData();
+    if (widget.role == 3) {
+      _syncTimer = Timer.periodic(const Duration(seconds: 10), (_) {
+        if (mounted) _fetchMemberCoordinator();
+      });
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && widget.role == 3 && mounted) {
+      _fetchMemberCoordinator();
+    }
   }
 
   @override
   void didUpdateWidget(covariant PaymentsContent oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (widget.globalSearchQuery != oldWidget.globalSearchQuery) {
-      _searchController.text = widget.globalSearchQuery ?? '';
+      _activeGlobalSearch = (widget.globalSearchQuery ?? '').trim();
       _fetchInitialData();
     }
   }
@@ -282,8 +299,11 @@ class _PaymentsContentState extends State<PaymentsContent> {
         'page=$_currentPage',
         'limit=$_itemsPerPage',
       ];
-      if (_searchController.text.isNotEmpty) {
-        queryParams.add('search=${Uri.encodeComponent(_searchController.text)}');
+      final effectiveSearch = _searchController.text.trim().isNotEmpty
+          ? _searchController.text.trim()
+          : _activeGlobalSearch;
+      if (effectiveSearch.isNotEmpty) {
+        queryParams.add('search=${Uri.encodeComponent(effectiveSearch)}');
       }
       if (widget.userId != null) {
         queryParams.add('user_id=${widget.userId}');
@@ -345,6 +365,7 @@ class _PaymentsContentState extends State<PaymentsContent> {
       _events = [];
       _selectedStatus = 'Paid';
     });
+    _activeGlobalSearch = '';
     _searchController.clear();
     _currentPage = 1;
     _fetchInitialData();
@@ -430,6 +451,8 @@ class _PaymentsContentState extends State<PaymentsContent> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _syncTimer?.cancel();
     _horizontalScrollController.dispose();
     _searchController.dispose();
     super.dispose();
@@ -466,7 +489,21 @@ class _PaymentsContentState extends State<PaymentsContent> {
     final coord = _coordinatorData;
     final displayReceipts = _getFilteredApprovedReceipts();
 
+    double verifiedPaidTotal = 0;
+    double underReviewTotal = 0;
+    for (final r in displayReceipts) {
+      final approval = (r['approval_status'] ?? '').toString().toLowerCase().trim();
+      final rawPaid = r['paidamount'] ?? r['Paidamount'] ?? r['Collectedamount'] ?? 0.0;
+      final amt = rawPaid is double ? rawPaid : (double.tryParse(rawPaid.toString()) ?? 0.0);
+      if (approval == 'pending') {
+        underReviewTotal += amt;
+      } else if (approval != 'rejected') {
+        verifiedPaidTotal += amt;
+      }
+    }
+
     return SingleChildScrollView(
+      physics: const AlwaysScrollableScrollPhysics(),
       padding: EdgeInsets.all(isMobile ? 12 : 24),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -480,7 +517,38 @@ class _PaymentsContentState extends State<PaymentsContent> {
               color: const Color(0xFF2D1B18)
             )
           ),
-          const SizedBox(height: 28),
+          SizedBox(height: isMobile ? 14 : 28),
+
+          if (isMobile && displayReceipts.isNotEmpty) ...[
+            Row(
+              children: [
+                Expanded(
+                  child: _buildMobileSummaryTile(
+                    label: 'Verified Paid',
+                    value: '₹${verifiedPaidTotal.toStringAsFixed(0)}',
+                    color: Colors.green.shade700,
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: _buildMobileSummaryTile(
+                    label: 'Under Review',
+                    value: '₹${underReviewTotal.toStringAsFixed(0)}',
+                    color: Colors.orange.shade800,
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: _buildMobileSummaryTile(
+                    label: 'Transactions',
+                    value: '${displayReceipts.length}',
+                    color: const Color(0xFF5D1712),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+          ],
 
           // Payment Receipt History
           Container(
@@ -494,47 +562,37 @@ class _PaymentsContentState extends State<PaymentsContent> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
+                  padding: EdgeInsets.symmetric(horizontal: isMobile ? 14 : 20, vertical: isMobile ? 12 : 14),
                   decoration: const BoxDecoration(
-                    color: const Color(0xFF2D1B18),
+                    color: Color(0xFF2D1B18),
                     borderRadius: BorderRadius.only(topLeft: Radius.circular(12), topRight: Radius.circular(12)),
                   ),
-                  child: isMobile 
-                    ? Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            children: [
-                              const Icon(Icons.receipt_long, color: Colors.white70, size: 18),
-                              const SizedBox(width: 8),
-                              Text(AppLocalizations.of(context)?.myPaymentReceiptHistory ?? 'My Payment Receipt History', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 15)),
-                            ],
-                          ),
-                          const SizedBox(height: 8),
-                          Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                            decoration: BoxDecoration(color: Colors.white24, borderRadius: BorderRadius.circular(20)),
-                            child: Text('${displayReceipts.length} ${AppLocalizations.of(context)?.records ?? "record(s)"}', style: const TextStyle(color: Colors.white, fontSize: 12)),
-                          ),
-                        ],
-                      )
-                    : Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Row(
-                            children: [
-                              const Icon(Icons.receipt_long, color: Colors.white70, size: 18),
-                              const SizedBox(width: 8),
-                              Text(AppLocalizations.of(context)?.myPaymentReceiptHistory ?? 'My Payment Receipt History', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 15)),
-                            ],
-                          ),
-                          Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                            decoration: BoxDecoration(color: Colors.white24, borderRadius: BorderRadius.circular(20)),
-                            child: Text('${displayReceipts.length} ${AppLocalizations.of(context)?.records ?? "record(s)"}', style: const TextStyle(color: Colors.white, fontSize: 12)),
-                          ),
-                        ],
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Expanded(
+                        child: Row(
+                          children: [
+                            const Icon(Icons.receipt_long, color: Colors.white70, size: 18),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                AppLocalizations.of(context)?.myPaymentReceiptHistory ?? 'My Payment Receipt History',
+                                style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 15),
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
+                      const SizedBox(width: 8),
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                        decoration: BoxDecoration(color: Colors.white24, borderRadius: BorderRadius.circular(20)),
+                        child: Text('${displayReceipts.length} ${AppLocalizations.of(context)?.records ?? "record(s)"}', style: const TextStyle(color: Colors.white, fontSize: 12)),
+                      ),
+                    ],
+                  ),
                 ),
                 if (displayReceipts.isEmpty)
                   Padding(
@@ -544,6 +602,41 @@ class _PaymentsContentState extends State<PaymentsContent> {
                 else
                   ..._buildGroupedReceiptTables(displayReceipts, isMobile),
               ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildMobileSummaryTile({
+    required String label,
+    required String value,
+    required Color color,
+  }) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: const Color(0xFFE2E8F0)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            label,
+            style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w600, color: Color(0xFF64748B)),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+          const SizedBox(height: 4),
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerLeft,
+            child: Text(
+              value,
+              style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: color),
             ),
           ),
         ],
@@ -718,13 +811,13 @@ class _PaymentsContentState extends State<PaymentsContent> {
   }
 
   List<dynamic> _getFilteredApprovedReceipts() {
-    final searchQuery = _searchController.text.toLowerCase();
+    final searchQuery = (_searchController.text.trim().isNotEmpty
+            ? _searchController.text.trim()
+            : _activeGlobalSearch)
+        .toLowerCase();
     
-    // Filter receipts: only show approved or legacy (null) receipts in the history, and apply search filter
+    // Filter receipts: show pending (Under Review), approved, legacy (null), and rejected receipts in history
     final approved = _receipts.where((r) {
-      final approvalStatus = r['approval_status']?.toString();
-      final isApproved = approvalStatus != 'Pending' && approvalStatus != 'Rejected';
-      if (!isApproved) return false;
 
       if (searchQuery.isNotEmpty) {
         final eventName = (r['eventname']?.toString() ?? r['EventName']?.toString() ?? '').toLowerCase();
@@ -754,7 +847,7 @@ class _PaymentsContentState extends State<PaymentsContent> {
   List<Widget> _buildGroupedReceiptTables(List<dynamic> approvedReceipts, bool isMobile) {
     return [
       Padding(
-        padding: const EdgeInsets.all(16.0),
+        padding: isMobile ? const EdgeInsets.symmetric(vertical: 4) : const EdgeInsets.all(16.0),
         child: Column(
           children: approvedReceipts.map((r) => _buildReceiptCardItem(r, _memberData!, isMobile)).toList(),
         ),
@@ -772,7 +865,10 @@ class _PaymentsContentState extends State<PaymentsContent> {
     final paid = r['paidamount'] ?? r['Paidamount'] ?? r['Collectedamount'] ?? 0.0;
     final paidVal = paid is double ? paid : double.tryParse(paid.toString()) ?? 0.0;
     final dues = r['dues']?.toString() ?? '-';
-    final isPaid = status.toLowerCase() == 'paid';
+    final approvalLower = r['approval_status']?.toString().toLowerCase() ?? '';
+    final isRejected = approvalLower == 'rejected';
+    final isUnderReview = approvalLower == 'pending';
+    final isPaid = !isRejected && !isUnderReview && status.toLowerCase() == 'paid';
     final date = r['paymentdate']?.toString() ?? '-';
     final year = r['year']?.toString() ?? '-';
     final paymentDetails = _getPaymentDetailsStr(r);
@@ -800,18 +896,41 @@ class _PaymentsContentState extends State<PaymentsContent> {
             ],
           ),
         ),
-        Text(AppLocalizations.of(context)?.paidUpper ?? 'PAID AMOUNT', style: TextStyle(fontSize: 11, color: Colors.grey.shade600, fontWeight: FontWeight.bold)),
+        Text(
+          (isRejected || isUnderReview) ? 'SUBMITTED AMOUNT' : (AppLocalizations.of(context)?.paidUpper ?? 'PAID AMOUNT'),
+          style: TextStyle(fontSize: 11, color: Colors.grey.shade600, fontWeight: FontWeight.bold),
+        ),
         const SizedBox(height: 2),
-        Text('${paidVal.toStringAsFixed(0)} ${AppLocalizations.of(context)?.rs ?? "Rs"}', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: isPaid ? Colors.green.shade700 : Colors.red.shade700)),
+        Text(
+          '${paidVal.toStringAsFixed(0)} ${AppLocalizations.of(context)?.rs ?? "Rs"}',
+          style: TextStyle(
+            fontSize: 22,
+            fontWeight: FontWeight.w800,
+            color: isUnderReview
+                ? Colors.orange.shade800
+                : (isPaid ? Colors.green.shade700 : Colors.red.shade700),
+          ),
+        ),
         const SizedBox(height: 6),
-        Wrap(
-          spacing: 12,
-          runSpacing: 4,
-          children: [
-            Text('${AppLocalizations.of(context)?.totalAmountUpper ?? 'TOTAL'}: ${taxVal.toStringAsFixed(0)}', style: const TextStyle(fontSize: 12, color: Colors.black54, fontWeight: FontWeight.w500)),
-            Text('${AppLocalizations.of(context)?.pendingUpper ?? 'PENDING'}: ${balanceVal.toStringAsFixed(0)}', style: TextStyle(fontSize: 12, color: balanceVal > 0 ? Colors.red.shade600 : Colors.black54, fontWeight: FontWeight.w500)),
-          ],
-        )
+        if (isRejected)
+          Text(
+            'Status: Rejected by Manager',
+            style: TextStyle(fontSize: 12, color: Colors.red.shade700, fontWeight: FontWeight.w600),
+          )
+        else if (isUnderReview)
+          Text(
+            'Status: Under Review by Manager',
+            style: TextStyle(fontSize: 12, color: Colors.orange.shade800, fontWeight: FontWeight.w600),
+          )
+        else
+          Wrap(
+            spacing: 12,
+            runSpacing: 4,
+            children: [
+              Text('${AppLocalizations.of(context)?.totalAmountUpper ?? 'TOTAL'}: ${taxVal.toStringAsFixed(0)}', style: const TextStyle(fontSize: 12, color: Colors.black54, fontWeight: FontWeight.w500)),
+              Text('${AppLocalizations.of(context)?.pendingUpper ?? 'PENDING'}: ${balanceVal.toStringAsFixed(0)}', style: TextStyle(fontSize: 12, color: balanceVal > 0 ? Colors.red.shade600 : Colors.black54, fontWeight: FontWeight.w500)),
+            ],
+          )
       ],
     );
 
@@ -826,18 +945,105 @@ class _PaymentsContentState extends State<PaymentsContent> {
       ],
     );
 
+    final Color badgeBg = isUnderReview
+        ? Colors.orange.shade50
+        : (isPaid ? Colors.green.shade50 : Colors.red.shade50);
+    final Color badgeBorder = isUnderReview
+        ? Colors.orange.shade300
+        : (isPaid ? Colors.green.shade200 : Colors.red.shade200);
+    final Color badgeFg = isUnderReview
+        ? Colors.orange.shade800
+        : (isPaid ? Colors.green.shade700 : Colors.red.shade700);
+
     Widget statusBadge = Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-      decoration: BoxDecoration(color: isPaid ? Colors.green.shade50 : Colors.red.shade50, borderRadius: BorderRadius.circular(20), border: Border.all(color: isPaid ? Colors.green.shade200 : Colors.red.shade200)),
+      decoration: BoxDecoration(color: badgeBg, borderRadius: BorderRadius.circular(20), border: Border.all(color: badgeBorder)),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(isPaid ? Icons.check_circle : Icons.pending, size: 14, color: isPaid ? Colors.green.shade700 : Colors.red.shade700),
+          Icon(
+            isRejected
+                ? Icons.cancel_outlined
+                : (isUnderReview ? Icons.hourglass_top_rounded : (isPaid ? Icons.check_circle : Icons.pending)),
+            size: 14,
+            color: badgeFg,
+          ),
           const SizedBox(width: 6),
-          Text(isPaid ? (AppLocalizations.of(context)?.paidUpper ?? 'PAID') : (AppLocalizations.of(context)?.pendingUpper ?? 'PENDING'), style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: isPaid ? Colors.green.shade700 : Colors.red.shade700, letterSpacing: 0.5)),
+          Text(
+            isRejected
+                ? 'REJECTED'
+                : (isUnderReview ? 'UNDER REVIEW' : (isPaid ? (AppLocalizations.of(context)?.paidUpper ?? 'PAID') : (AppLocalizations.of(context)?.pendingUpper ?? 'PENDING'))),
+            style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: badgeFg, letterSpacing: 0.5),
+          ),
         ],
       ),
     );
+
+    Widget? rejectedContactBox;
+    if (isRejected) {
+      final rejectReason = (r['reject_reason'] ?? '').toString().trim();
+      rejectedContactBox = Container(
+        margin: const EdgeInsets.only(top: 14),
+        padding: const EdgeInsets.all(12),
+        width: double.infinity,
+        decoration: BoxDecoration(
+          color: const Color(0xFFFFF5F5),
+          borderRadius: BorderRadius.circular(8),
+          border: Border.all(color: Colors.red.shade200),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (rejectReason.isNotEmpty) ...[
+              RichText(
+                text: TextSpan(
+                  children: [
+                    TextSpan(
+                      text: 'Reason: ',
+                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.red.shade800),
+                    ),
+                    TextSpan(
+                      text: rejectReason,
+                      style: TextStyle(fontSize: 12, color: Colors.red.shade900),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 8),
+            ],
+            Text(
+              'This payment was rejected by the manager. For queries or assistance, please visit:',
+              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Colors.red.shade800),
+            ),
+            const SizedBox(height: 6),
+            InkWell(
+              onTap: () async {
+                final uri = Uri.parse('https://kaadaikulam.org/contact');
+                if (await canLaunchUrl(uri)) {
+                  await launchUrl(uri, mode: LaunchMode.externalApplication);
+                }
+              },
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(Icons.language, size: 15, color: Colors.blue.shade700),
+                  const SizedBox(width: 6),
+                  Text(
+                    'https://kaadaikulam.org/contact',
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: Colors.blue.shade700,
+                      decoration: TextDecoration.underline,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      );
+    }
 
     Widget actions = Row(
       mainAxisSize: MainAxisSize.min,
@@ -850,6 +1056,183 @@ class _PaymentsContentState extends State<PaymentsContent> {
       ],
     );
 
+    if (isMobile) {
+      final Color accentColor = isUnderReview
+          ? Colors.orange.shade600
+          : (isPaid ? Colors.green.shade500 : Colors.red.shade500);
+      final IconData statusIcon = isRejected
+          ? Icons.cancel_outlined
+          : (isUnderReview ? Icons.hourglass_top_rounded : (isPaid ? Icons.check_circle_outline : Icons.receipt_long));
+      final String statusLabel = isRejected
+          ? 'REJECTED'
+          : (isUnderReview ? 'UNDER REVIEW' : (isPaid ? (AppLocalizations.of(context)?.paidUpper ?? 'PAID') : (AppLocalizations.of(context)?.pendingUpper ?? 'PENDING')));
+      final Color amountColor = isUnderReview
+          ? Colors.orange.shade800
+          : (isPaid ? Colors.green.shade700 : Colors.red.shade700);
+      final String subtitleText = '$date • $paymentDetails${dues != '-' ? ' • Due $dues' : ''}';
+      final String rejectReason = isRejected ? (r['reject_reason'] ?? '').toString().trim() : '';
+
+      return InkWell(
+        onTap: (!isRejected && !isUnderReview) ? () => _viewReceipt(r, memberData) : null,
+        child: Container(
+          decoration: BoxDecoration(
+            color: Colors.white,
+            border: Border(
+              left: BorderSide(color: accentColor, width: 3),
+              bottom: const BorderSide(color: Color(0xFFF1F5F9), width: 1),
+            ),
+          ),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  Container(
+                    width: 38,
+                    height: 38,
+                    decoration: BoxDecoration(
+                      color: badgeBg,
+                      shape: BoxShape.circle,
+                      border: Border.all(color: badgeBorder),
+                    ),
+                    child: Icon(statusIcon, size: 18, color: badgeFg),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          eventName,
+                          style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: Color(0xFF1E293B)),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          subtitleText,
+                          style: const TextStyle(fontSize: 11.5, color: Color(0xFF64748B)),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        if (!isRejected && !isUnderReview && balanceVal > 0) ...[
+                          const SizedBox(height: 2),
+                          Text(
+                            'Total: ₹${taxVal.toStringAsFixed(0)} • Bal: ₹${balanceVal.toStringAsFixed(0)}',
+                            style: TextStyle(fontSize: 11, color: Colors.red.shade600, fontWeight: FontWeight.w500),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      Text(
+                        '₹${paidVal.toStringAsFixed(0)}',
+                        style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: amountColor),
+                      ),
+                      const SizedBox(height: 4),
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                        decoration: BoxDecoration(
+                          color: badgeBg,
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(color: badgeBorder),
+                        ),
+                        child: Text(
+                          statusLabel,
+                          style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: badgeFg, letterSpacing: 0.3),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+              if (!isRejected && !isUnderReview) ...[
+                const SizedBox(height: 8),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.end,
+                  children: [
+                    _buildCompactMobileAction(icon: Icons.remove_red_eye_outlined, label: 'View', color: const Color(0xFF5D1712), onTap: () => _viewReceipt(r, memberData)),
+                    const SizedBox(width: 6),
+                    _buildCompactMobileAction(icon: Icons.print_outlined, label: 'Print', color: Colors.indigo, onTap: () => _printReceiptHighFidelity(r, memberData)),
+                    const SizedBox(width: 6),
+                    _buildCompactMobileAction(icon: Icons.file_download_outlined, label: 'Download', color: Colors.blueGrey, onTap: () => _downloadReceiptHighFidelity(r, memberData)),
+                  ],
+                ),
+              ],
+              if (isRejected)
+                Container(
+                  margin: const EdgeInsets.only(top: 8),
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                  width: double.infinity,
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFFFF5F5),
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(color: Colors.red.shade200),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      if (rejectReason.isNotEmpty) ...[
+                        RichText(
+                          text: TextSpan(
+                            children: [
+                              TextSpan(
+                                text: 'Reason: ',
+                                style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold, color: Colors.red.shade800),
+                              ),
+                              TextSpan(
+                                text: rejectReason,
+                                style: TextStyle(fontSize: 11.5, color: Colors.red.shade900),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                      ],
+                      InkWell(
+                        onTap: () async {
+                          final uri = Uri.parse('https://kaadaikulam.org/contact');
+                          if (await canLaunchUrl(uri)) {
+                            await launchUrl(uri, mode: LaunchMode.externalApplication);
+                          }
+                        },
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(Icons.language, size: 13, color: Colors.blue.shade700),
+                            const SizedBox(width: 5),
+                            Flexible(
+                              child: Text(
+                                'https://kaadaikulam.org/contact',
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w600,
+                                  color: Colors.blue.shade700,
+                                  decoration: TextDecoration.underline,
+                                ),
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+            ],
+          ),
+        ),
+      );
+    }
+
     return Container(
       margin: const EdgeInsets.only(bottom: 16),
       decoration: BoxDecoration(
@@ -861,7 +1244,16 @@ class _PaymentsContentState extends State<PaymentsContent> {
       child: ClipRRect(
         borderRadius: BorderRadius.circular(12),
         child: Container(
-          decoration: BoxDecoration(border: Border(left: BorderSide(color: isPaid ? Colors.green.shade500 : Colors.red.shade500, width: 4))),
+          decoration: BoxDecoration(
+            border: Border(
+              left: BorderSide(
+                color: isUnderReview
+                    ? Colors.orange.shade600
+                    : (isPaid ? Colors.green.shade500 : Colors.red.shade500),
+                width: 4,
+              ),
+            ),
+          ),
           child: Padding(
             padding: const EdgeInsets.all(20.0),
             child: isMobile
@@ -878,26 +1270,37 @@ class _PaymentsContentState extends State<PaymentsContent> {
                       ),
                       const Padding(padding: EdgeInsets.symmetric(vertical: 16), child: Divider(height: 1, color: Colors.black12)),
                       transactionDetails,
-                      const Padding(padding: EdgeInsets.symmetric(vertical: 16), child: Divider(height: 1, color: Colors.black12)),
-                      Center(child: actions),
+                      if (!isRejected && !isUnderReview) ...[
+                        const Padding(padding: EdgeInsets.symmetric(vertical: 16), child: Divider(height: 1, color: Colors.black12)),
+                        Center(child: actions),
+                      ],
+                      if (rejectedContactBox != null) rejectedContactBox,
                     ],
                   )
-                : Row(
-                    crossAxisAlignment: CrossAxisAlignment.center,
+                : Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Expanded(flex: 3, child: financialSummary),
-                      Container(width: 1, height: 60, color: Colors.grey.shade200, margin: const EdgeInsets.symmetric(horizontal: 24)),
-                      Expanded(flex: 5, child: transactionDetails),
-                      const SizedBox(width: 24),
-                      Column(
-                        crossAxisAlignment: CrossAxisAlignment.end,
-                        mainAxisAlignment: MainAxisAlignment.center,
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.center,
                         children: [
-                          statusBadge,
-                          const SizedBox(height: 12),
-                          actions,
+                          Expanded(flex: 3, child: financialSummary),
+                          Container(width: 1, height: 60, color: Colors.grey.shade200, margin: const EdgeInsets.symmetric(horizontal: 24)),
+                          Expanded(flex: 5, child: transactionDetails),
+                          const SizedBox(width: 24),
+                          Column(
+                            crossAxisAlignment: CrossAxisAlignment.end,
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              statusBadge,
+                              if (!isRejected && !isUnderReview) ...[
+                                const SizedBox(height: 12),
+                                actions,
+                              ],
+                            ],
+                          ),
                         ],
                       ),
+                      if (rejectedContactBox != null) rejectedContactBox,
                     ],
                   ),
           ),
@@ -1001,6 +1404,37 @@ class _PaymentsContentState extends State<PaymentsContent> {
           borderRadius: BorderRadius.circular(8),
         ),
         child: Icon(icon, size: 18, color: color),
+      ),
+    );
+  }
+
+  Widget _buildCompactMobileAction({
+    required IconData icon,
+    required String label,
+    required Color color,
+    required VoidCallback onTap,
+  }) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(6),
+      child: Container(
+        height: 28,
+        padding: const EdgeInsets.symmetric(horizontal: 10),
+        decoration: BoxDecoration(
+          color: color.withValues(alpha: 0.08),
+          borderRadius: BorderRadius.circular(6),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, size: 14, color: color),
+            const SizedBox(width: 4),
+            Text(
+              label,
+              style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: color),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -1846,47 +2280,37 @@ class _PaymentsContentState extends State<PaymentsContent> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Container(
-            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
+            padding: EdgeInsets.symmetric(horizontal: isMobile ? 14 : 20, vertical: isMobile ? 12 : 14),
             decoration: const BoxDecoration(
-              color: const Color(0xFF2D1B18),
+              color: Color(0xFF2D1B18),
               borderRadius: BorderRadius.only(topLeft: Radius.circular(12), topRight: Radius.circular(12)),
             ),
-            child: isMobile 
-              ? Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Row(
-                      children: [
-                        Icon(Icons.receipt_long, color: Colors.white70, size: 18),
-                        SizedBox(width: 8),
-                        Text('My Payment Receipt History', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 15)),
-                      ],
-                    ),
-                    const SizedBox(height: 8),
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                      decoration: BoxDecoration(color: Colors.white24, borderRadius: BorderRadius.circular(20)),
-                      child: Text('$visibleCount record(s)', style: const TextStyle(color: Colors.white, fontSize: 12)),
-                    ),
-                  ],
-                )
-              : Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    const Row(
-                      children: [
-                        Icon(Icons.receipt_long, color: Colors.white70, size: 18),
-                        SizedBox(width: 8),
-                        Text('My Payment Receipt History', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 15)),
-                      ],
-                    ),
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                      decoration: BoxDecoration(color: Colors.white24, borderRadius: BorderRadius.circular(20)),
-                      child: Text('$visibleCount record(s)', style: const TextStyle(color: Colors.white, fontSize: 12)),
-                    ),
-                  ],
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                const Expanded(
+                  child: Row(
+                    children: [
+                      Icon(Icons.receipt_long, color: Colors.white70, size: 18),
+                      SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          'My Payment Receipt History',
+                          style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 15),
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
+                const SizedBox(width: 8),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                  decoration: BoxDecoration(color: Colors.white24, borderRadius: BorderRadius.circular(20)),
+                  child: Text('$visibleCount record(s)', style: const TextStyle(color: Colors.white, fontSize: 12)),
+                ),
+              ],
+            ),
           ),
           if (receipts.isEmpty)
             const Padding(
@@ -1895,7 +2319,7 @@ class _PaymentsContentState extends State<PaymentsContent> {
             )
           else
             Padding(
-              padding: const EdgeInsets.all(16.0),
+              padding: isMobile ? const EdgeInsets.symmetric(vertical: 4) : const EdgeInsets.all(16.0),
               child: Column(
                 children: receipts.map((r) => _buildReceiptCardItem(r, memberData, isMobile)).toList(),
               ),
@@ -1907,12 +2331,16 @@ class _PaymentsContentState extends State<PaymentsContent> {
 
 
   void _showPaymentDialog(Map<String, dynamic> memberData) {
+    final isMobile = MediaQuery.of(context).size.width < 800;
     showDialog(
       context: context,
       barrierDismissible: false,
       builder: (context) => Dialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-        insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 20),
+        insetPadding: EdgeInsets.symmetric(
+          horizontal: isMobile ? 12 : 20,
+          vertical: isMobile ? 12 : 20,
+        ),
         child: Container(
           width: 1000,
           constraints: BoxConstraints(maxHeight: MediaQuery.of(context).size.height * 0.95),

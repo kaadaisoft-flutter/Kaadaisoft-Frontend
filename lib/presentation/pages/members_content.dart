@@ -109,9 +109,11 @@ class _MembersContentState extends State<MembersContent> {
   bool _showMobileOptions = false;
 
   final TextEditingController _searchController = TextEditingController();
+  String _activeGlobalSearch = '';
   Timer? _searchDebounce;
 
   void _onSearchChanged(String val) {
+    _activeGlobalSearch = '';
     _searchDebounce?.cancel();
     _searchDebounce = Timer(const Duration(milliseconds: 350), () {
       if (mounted) {
@@ -123,6 +125,7 @@ class _MembersContentState extends State<MembersContent> {
 
   void _clearSearch() {
     _searchDebounce?.cancel();
+    _activeGlobalSearch = '';
     _searchController.clear();
     _fetchMembers(resetPage: true);
     setState(() {});
@@ -217,9 +220,7 @@ class _MembersContentState extends State<MembersContent> {
     super.initState();
 
     if (widget.globalSearchQuery != null) {
-
-      _searchController.text = widget.globalSearchQuery!;
-
+      _activeGlobalSearch = widget.globalSearchQuery!.trim();
     }
 
     _fetchMembers();
@@ -236,7 +237,7 @@ class _MembersContentState extends State<MembersContent> {
   void didUpdateWidget(covariant MembersContent oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (widget.globalSearchQuery != oldWidget.globalSearchQuery) {
-      _searchController.text = widget.globalSearchQuery ?? '';
+      _activeGlobalSearch = (widget.globalSearchQuery ?? '').trim();
       _fetchMembers(resetPage: true);
     }
   }
@@ -472,8 +473,11 @@ class _MembersContentState extends State<MembersContent> {
     if (page != null) queryParts.add('page=$page');
     if (limit != null) queryParts.add('limit=$limit');
 
-    if (_searchController.text.trim().isNotEmpty) {
-      queryParts.add('search=${Uri.encodeComponent(_searchController.text.trim())}');
+    final effectiveSearch = _searchController.text.trim().isNotEmpty
+        ? _searchController.text.trim()
+        : _activeGlobalSearch;
+    if (effectiveSearch.isNotEmpty) {
+      queryParts.add('search=${Uri.encodeComponent(effectiveSearch)}');
     }
     if (_selectedDistrict != null) {
       queryParts.add('district=${Uri.encodeComponent(_selectedDistrict!)}');
@@ -885,10 +889,10 @@ class _MembersContentState extends State<MembersContent> {
                                           Icon(Icons.search_off_rounded, size: 36, color: Colors.grey.shade400),
                                           const SizedBox(height: 8),
                                           Text(
-                                            _searchController.text.trim().isNotEmpty
+                                            (_searchController.text.trim().isNotEmpty || _activeGlobalSearch.isNotEmpty)
                                                 ? (isTa
-                                                    ? '"${_searchController.text.trim()}" என்ற தேடலுக்கு முடிவுகள் இல்லை.'
-                                                    : 'No members found matching "${_searchController.text.trim()}".')
+                                                    ? '"${_searchController.text.trim().isNotEmpty ? _searchController.text.trim() : _activeGlobalSearch}" என்ற தேடலுக்கு முடிவுகள் இல்லை.'
+                                                    : 'No members found matching "${_searchController.text.trim().isNotEmpty ? _searchController.text.trim() : _activeGlobalSearch}".')
                                                 : (isTa ? 'உறுப்பினர்கள் யாரும் இல்லை.' : 'No members found.'),
                                             style: const TextStyle(color: Colors.black54, fontSize: 14),
                                             textAlign: TextAlign.center,
@@ -5764,6 +5768,7 @@ class _MembersContentState extends State<MembersContent> {
         controller: _searchController,
         onChanged: _onSearchChanged,
         onSubmitted: (v) {
+          _activeGlobalSearch = '';
           _searchDebounce?.cancel();
           _fetchMembers(resetPage: true);
         },

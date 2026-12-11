@@ -72,6 +72,10 @@ class _PaymentFormState extends State<PaymentForm> {
   int _balance = 0; // The fixed balance from backend
   int _displayedBalance = 0; // Dynamic balance shown in UI
   bool _hasPendingPayment = false;
+  int _pendingAmount = 0;
+  int _remainingPayable = 0;
+
+  int get _maxPayable => _hasPendingPayment ? _remainingPayable : _balance;
 
   // Receipt image
   PlatformFile? _receiptImage;
@@ -300,6 +304,8 @@ class _PaymentFormState extends State<PaymentForm> {
           _balance = data['balance'] ?? 0;
           _displayedBalance = _balance;
           _hasPendingPayment = data['has_pending'] == true;
+          _pendingAmount = data['pending_amount'] ?? 0;
+          _remainingPayable = data['remaining_payable'] ?? (_balance - _pendingAmount).clamp(0, _balance);
           _amountController.text = "0";
         });
       }
@@ -321,7 +327,7 @@ class _PaymentFormState extends State<PaymentForm> {
       FocusNode? firstErrorNode;
       if (_selectedEventId == null) {
         firstErrorNode = _eventFocus;
-      } else if (_amountController.text.isEmpty || (int.tryParse(_amountController.text) ?? 0) <= 0 || (int.tryParse(_amountController.text) ?? 0) > _balance) {
+      } else if (_amountController.text.isEmpty || (int.tryParse(_amountController.text) ?? 0) <= 0 || (int.tryParse(_amountController.text) ?? 0) > _maxPayable) {
         firstErrorNode = _amountFocus;
       } else if ((_paymentMethod == 'Bank' || _paymentMethod == 'Cheque') && (_selectedBank == null || _selectedBank!.isEmpty)) {
         firstErrorNode = _bankFocus;
@@ -356,11 +362,11 @@ class _PaymentFormState extends State<PaymentForm> {
       return;
     }
 
-    if (_hasPendingPayment) {
+    if (_hasPendingPayment && _remainingPayable <= 0) {
       showStatusDialog(
         context,
         title: 'Payment Pending Approval',
-        message: 'A payment request for this event is currently under review. You cannot submit another payment until it is processed.',
+        message: 'The full remaining balance for this event is already pending verification. You cannot submit another payment until it is reviewed.',
         type: DialogType.warning,
       );
       setState(() => _isLoading = false);
@@ -463,10 +469,13 @@ class _PaymentFormState extends State<PaymentForm> {
 
             return Dialog(
               backgroundColor: Colors.white,
+              insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
               child: Container(
-                width: 400,
-                height: 500,
+                constraints: BoxConstraints(
+                  maxWidth: 400,
+                  maxHeight: MediaQuery.of(context).size.height * 0.75,
+                ),
                 padding: const EdgeInsets.all(20),
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
@@ -578,7 +587,7 @@ class _PaymentFormState extends State<PaymentForm> {
           children: [
             // Header
             Padding(
-              padding: EdgeInsets.fromLTRB(isMobile ? 16 : 32, isMobile ? 16 : 32, isMobile ? 16 : 32, 0),
+              padding: EdgeInsets.fromLTRB(isMobile ? 16 : 32, isMobile ? 14 : 28, isMobile ? 12 : 28, 0),
               child: Row(
                 children: [
                   const Icon(Icons.receipt_long, color: Color(0xFF5D1712), size: 28),
@@ -599,13 +608,13 @@ class _PaymentFormState extends State<PaymentForm> {
               ),
             ),
             Padding(
-              padding: EdgeInsets.symmetric(horizontal: isMobile ? 16 : 32),
-              child: const Divider(height: 32),
+              padding: EdgeInsets.symmetric(horizontal: isMobile ? 14 : 32),
+              child: Divider(height: isMobile ? 18 : 32),
             ),
 
             Flexible(
               child: SingleChildScrollView(
-                padding: EdgeInsets.fromLTRB(isMobile ? 16 : 32, 0, isMobile ? 16 : 32, isMobile ? 16 : 32),
+                padding: EdgeInsets.fromLTRB(isMobile ? 14 : 32, 0, isMobile ? 14 : 32, isMobile ? 20 : 32),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -613,10 +622,10 @@ class _PaymentFormState extends State<PaymentForm> {
               if (isMobile) 
                 Column(children: [
                   _buildMemberInfoCard(isMobile),
-                  const SizedBox(height: 16),
-                  _buildEventInfoCard(),
-                  const SizedBox(height: 16),
-                  _buildSummaryCard(),
+                  const SizedBox(height: 14),
+                  _buildEventInfoCard(isMobile),
+                  const SizedBox(height: 14),
+                  _buildSummaryCard(isMobile),
                 ])
               else
                 Row(
@@ -624,17 +633,17 @@ class _PaymentFormState extends State<PaymentForm> {
                   children: [
                     Expanded(flex: 3, child: _buildMemberInfoCard(isMobile)),
                     const SizedBox(width: 16),
-                    Expanded(flex: 3, child: _buildEventInfoCard()),
+                    Expanded(flex: 3, child: _buildEventInfoCard(isMobile)),
                     const SizedBox(width: 16),
-                    Expanded(flex: 2, child: _buildSummaryCard()),
+                    Expanded(flex: 2, child: _buildSummaryCard(isMobile)),
                   ],
                 ),
 
-              const SizedBox(height: 24),
-              _buildPaymentMethodCard(),
-              const SizedBox(height: 24),
+              SizedBox(height: isMobile ? 14 : 24),
+              _buildPaymentMethodCard(isMobile),
+              SizedBox(height: isMobile ? 14 : 24),
               _buildReceiverCard(isMobile),
-              const SizedBox(height: 32),
+              SizedBox(height: isMobile ? 20 : 32),
               
               Center(
                 child: SizedBox(
@@ -663,10 +672,10 @@ class _PaymentFormState extends State<PaymentForm> {
     );
   }
 
-  Widget _buildCard({required String title, required IconData icon, required Widget child}) {
+  Widget _buildCard({required String title, required IconData icon, required Widget child, bool isMobile = false}) {
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.all(20),
+      padding: EdgeInsets.all(isMobile ? 14 : 20),
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(12),
@@ -680,10 +689,16 @@ class _PaymentFormState extends State<PaymentForm> {
             children: [
               Icon(icon, size: 20, color: const Color(0xFF5D1712)),
               const SizedBox(width: 10),
-              Text(title, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: const Color(0xFF5D1712))),
+              Expanded(
+                child: Text(
+                  title,
+                  style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Color(0xFF5D1712)),
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
             ],
           ),
-          const SizedBox(height: 20),
+          SizedBox(height: isMobile ? 14 : 20),
           child,
         ],
       ),
@@ -691,29 +706,41 @@ class _PaymentFormState extends State<PaymentForm> {
   }
 
   Widget _buildMemberInfoCard(bool isMobile) {
-    final address = "${widget.memberData['Street'] ?? ''}, ${widget.memberData['Village'] ?? ''}, ${widget.memberData['Taluk'] ?? ''}, ${widget.memberData['District'] ?? ''}, Tamil Nadu - ${widget.memberData['Pincode'] ?? ''}";
-    
+    final pincode = (widget.memberData['Pincode'] ?? '').toString().trim();
+    final addressParts = [
+      (widget.memberData['Street'] ?? '').toString().trim(),
+      (widget.memberData['Village'] ?? '').toString().trim(),
+      (widget.memberData['Taluk'] ?? '').toString().trim(),
+      (widget.memberData['District'] ?? '').toString().trim(),
+      pincode.isNotEmpty ? 'Tamil Nadu - $pincode' : 'Tamil Nadu',
+    ].where((s) => s.isNotEmpty).toList();
+    final address = addressParts.join(', ');
+
     return _buildCard(
       title: 'My Info',
       icon: Icons.person_outline,
+      isMobile: isMobile,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          _infoRow('Name:', widget.memberData['Name'] ?? 'N/A', isBold: true),
-          const SizedBox(height: 12),
-          _infoRow('ID:', widget.memberData['Familymembershipid'] ?? 'N/A', color: const Color(0xFF5D1712), isBold: true),
-          const SizedBox(height: 12),
+          _infoRow('Name:', widget.memberData['Name']?.toString() ?? 'N/A', isBold: true),
+          const SizedBox(height: 10),
+          _infoRow('ID:', widget.memberData['Familymembershipid']?.toString() ?? 'N/A', color: const Color(0xFF5D1712), isBold: true),
+          const SizedBox(height: 10),
           Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Text('Address:', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: const Color(0xFF64748B))),
+              const Text('Address:', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: Color(0xFF64748B))),
               const SizedBox(height: 4),
               Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Icon(Icons.location_on, size: 14, color: const Color(0xFF94A3B8)),
-                  const SizedBox(width: 4),
-                  Expanded(child: Text(address, style: const TextStyle(fontSize: 12, color: const Color(0xFF2D1B18), height: 1.4))),
+                  const Padding(
+                    padding: EdgeInsets.only(top: 2),
+                    child: Icon(Icons.location_on, size: 14, color: Color(0xFF94A3B8)),
+                  ),
+                  const SizedBox(width: 6),
+                  Expanded(child: Text(address, style: const TextStyle(fontSize: 12, color: Color(0xFF2D1B18), height: 1.4))),
                 ],
               ),
             ],
@@ -725,15 +752,25 @@ class _PaymentFormState extends State<PaymentForm> {
 
   Widget _infoRow(String label, String value, {Color? color, bool isBold = false}) {
     return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(label, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: const Color(0xFF64748B))),
-        const SizedBox(width: 12),
-        Expanded(child: Text(value, style: TextStyle(fontSize: 14, fontWeight: isBold ? FontWeight.bold : FontWeight.normal, color: color ?? const Color(0xFF2D1B18)), overflow: TextOverflow.ellipsis)),
+        SizedBox(
+          width: 64,
+          child: Text(label, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: Color(0xFF64748B))),
+        ),
+        Expanded(
+          child: Text(
+            value,
+            style: TextStyle(fontSize: 14, fontWeight: isBold ? FontWeight.bold : FontWeight.normal, color: color ?? const Color(0xFF2D1B18)),
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+          ),
+        ),
       ],
     );
   }
 
-  Widget _buildEventInfoCard() {
+  Widget _buildEventInfoCard(bool isMobile) {
     final bool isEventLocked = widget.initialEventId != null;
     String lockedEventName = 'Loading...';
     if (isEventLocked) {
@@ -747,6 +784,7 @@ class _PaymentFormState extends State<PaymentForm> {
     return _buildCard(
       title: 'Event Info',
       icon: Icons.event_note_outlined,
+      isMobile: isMobile,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -788,6 +826,9 @@ class _PaymentFormState extends State<PaymentForm> {
                     _alreadyPaid = 0;
                     _balance = 0;
                     _displayedBalance = 0;
+                    _pendingAmount = 0;
+                    _remainingPayable = 0;
+                    _hasPendingPayment = false;
                   }
                 });
               },
@@ -841,13 +882,16 @@ class _PaymentFormState extends State<PaymentForm> {
                 border: Border.all(color: const Color(0xFFFFB74D)),
               ),
               child: Row(
-                children: const [
-                  Icon(Icons.warning_amber_rounded, color: Color(0xFFE65100), size: 20),
-                  SizedBox(width: 8),
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Icon(Icons.warning_amber_rounded, color: Color(0xFFE65100), size: 20),
+                  const SizedBox(width: 8),
                   Expanded(
                     child: Text(
-                      'A payment request for this event is currently pending approval. You cannot submit another payment until it is reviewed.',
-                      style: TextStyle(fontSize: 12, color: Color(0xFFE65100), fontWeight: FontWeight.bold),
+                      _remainingPayable <= 0
+                          ? 'The full remaining balance for this event is currently pending verification. You cannot submit another payment until it is reviewed.'
+                          : '₹$_pendingAmount is currently under verification. You can still submit up to ₹$_remainingPayable for the remaining balance.',
+                      style: const TextStyle(fontSize: 12, color: Color(0xFFE65100), fontWeight: FontWeight.bold),
                     ),
                   ),
                 ],
@@ -867,14 +911,14 @@ class _PaymentFormState extends State<PaymentForm> {
               TextInputFormatter.withFunction((oldValue, newValue) {
                 if (newValue.text.isEmpty) return newValue;
                 final val = int.tryParse(newValue.text) ?? 0;
-                if (val > _balance) return oldValue;
+                if (val > _maxPayable) return oldValue;
                 return newValue;
               }),
             ],
             decoration: InputDecoration(
               counterText: '',
               prefixText: '₹ ',
-              contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
               border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
               isDense: true,
             ),
@@ -882,19 +926,22 @@ class _PaymentFormState extends State<PaymentForm> {
               if (v == null || v.isEmpty) return 'Required';
               final amt = int.tryParse(v) ?? 0;
               if (amt <= 0) return 'Must be greater than 0';
-              if (amt > _balance) return 'Cannot exceed balance (₹ $_balance)';
+              if (amt > _maxPayable) return 'Cannot exceed remaining payable (₹ $_maxPayable)';
               return null;
             },
           ),
           const SizedBox(height: 16),
           Container(
+            width: double.infinity,
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
             decoration: BoxDecoration(color: const Color(0xFFF8FAFC), borderRadius: BorderRadius.circular(8), border: Border.all(color: const Color(0xFFE2E8F0))),
             child: Row(
               children: [
-                const Icon(Icons.calendar_today, size: 14, color: const Color(0xFF64748B)),
+                const Icon(Icons.calendar_today, size: 14, color: Color(0xFF64748B)),
                 const SizedBox(width: 10),
-                Text('Date: ${DateFormat('dd MMM yyyy').format(DateTime.now())}', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: const Color(0xFF2D1B18))),
+                Expanded(
+                  child: Text('Date: ${DateFormat('dd MMM yyyy').format(DateTime.now())}', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: Color(0xFF2D1B18))),
+                ),
               ],
             ),
           ),
@@ -903,21 +950,49 @@ class _PaymentFormState extends State<PaymentForm> {
     );
   }
 
-  Widget _buildSummaryCard() {
+  Widget _buildSummaryCard(bool isMobile) {
     return _buildCard(
       title: 'Rs Summary',
       icon: Icons.summarize_outlined,
+      isMobile: isMobile,
       child: _isSummaryLoading 
         ? const Center(child: Padding(padding: EdgeInsets.all(20), child: CircularProgressIndicator(strokeWidth: 2)))
-        : Column(
-            children: [
-              _summaryRow('Total Amount', _totalAmount, Colors.black87),
-              const Divider(height: 24),
-              _summaryRow('Already Paid', _alreadyPaid, Colors.green),
-              const Divider(height: 24),
-              _summaryRow('Balance Amount', _balance, Colors.red, isBold: true),
-            ],
-          ),
+        : isMobile
+            ? Column(
+                children: [
+                  Row(
+                    children: [
+                      Expanded(child: _summaryRow('Total Amount', _totalAmount, Colors.black87)),
+                      const SizedBox(width: 12),
+                      Expanded(child: _summaryRow('Already Paid', _alreadyPaid, Colors.green)),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  if (_pendingAmount > 0)
+                    Row(
+                      children: [
+                        Expanded(child: _summaryRow('Pending Verification', _pendingAmount, const Color(0xFFE65100))),
+                        const SizedBox(width: 12),
+                        Expanded(child: _summaryRow('Balance Amount', _balance, Colors.red, isBold: true)),
+                      ],
+                    )
+                  else
+                    _summaryRow('Balance Amount', _balance, Colors.red, isBold: true),
+                ],
+              )
+            : Column(
+                children: [
+                  _summaryRow('Total Amount', _totalAmount, Colors.black87),
+                  const Divider(height: 24),
+                  _summaryRow('Already Paid', _alreadyPaid, Colors.green),
+                  if (_pendingAmount > 0) ...[
+                    const Divider(height: 24),
+                    _summaryRow('Pending Verification', _pendingAmount, const Color(0xFFE65100)),
+                  ],
+                  const Divider(height: 24),
+                  _summaryRow('Balance Amount', _balance, Colors.red, isBold: true),
+                ],
+              ),
     );
   }
 
@@ -927,7 +1002,12 @@ class _PaymentFormState extends State<PaymentForm> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(label, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w500, color: const Color(0xFF64748B))),
+        Text(
+          label,
+          style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w500, color: Color(0xFF64748B)),
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+        ),
         const SizedBox(height: 4),
         Container(
           width: double.infinity,
@@ -937,38 +1017,64 @@ class _PaymentFormState extends State<PaymentForm> {
             borderRadius: BorderRadius.circular(8), 
             border: Border.all(color: isInvalid ? Colors.red.shade300 : const Color(0xFFE2E8F0))
           ),
-          child: Text(
-            isInvalid ? 'Invalid Amount' : '₹ $amount', 
-            style: TextStyle(
-              fontSize: 15, 
-              fontWeight: isBold ? FontWeight.bold : FontWeight.w600, 
-              color: isInvalid ? Colors.red.shade900 : color
-            )
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerLeft,
+            child: Text(
+              isInvalid ? 'Invalid Amount' : '₹ $amount', 
+              style: TextStyle(
+                fontSize: 15, 
+                fontWeight: isBold ? FontWeight.bold : FontWeight.w600, 
+                color: isInvalid ? Colors.red.shade900 : color
+              ),
+            ),
           ),
         ),
       ],
     );
   }
 
-  Widget _buildPaymentMethodCard() {
+  Widget _buildPaymentMethodCard(bool isMobile) {
     return _buildCard(
       title: 'Payment Method',
       icon: Icons.payments_outlined,
+      isMobile: isMobile,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Center(
-            child: Wrap(
-              spacing: 24,
-              runSpacing: 16,
+          if (isMobile)
+            Column(
               children: [
-                _methodRadio('Bank', Icons.account_balance),
-                _methodRadio('Cheque', Icons.article_outlined),
-                _methodRadio('UPI', Icons.qr_code_scanner),
-                _methodRadio('Cash', Icons.money),
+                Row(
+                  children: [
+                    Expanded(child: _methodRadio('Bank', Icons.account_balance, expand: true)),
+                    const SizedBox(width: 10),
+                    Expanded(child: _methodRadio('Cheque', Icons.article_outlined, expand: true)),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    Expanded(child: _methodRadio('UPI', Icons.qr_code_scanner, expand: true)),
+                    const SizedBox(width: 10),
+                    Expanded(child: _methodRadio('Cash', Icons.money, expand: true)),
+                  ],
+                ),
               ],
+            )
+          else
+            Center(
+              child: Wrap(
+                spacing: 24,
+                runSpacing: 16,
+                children: [
+                  _methodRadio('Bank', Icons.account_balance),
+                  _methodRadio('Cheque', Icons.article_outlined),
+                  _methodRadio('UPI', Icons.qr_code_scanner),
+                  _methodRadio('Cash', Icons.money),
+                ],
+              ),
             ),
-          ),
           if (_autoValidate && _paymentMethod == null)
             const Padding(
               padding: EdgeInsets.only(top: 10),
@@ -996,7 +1102,7 @@ class _PaymentFormState extends State<PaymentForm> {
                         decoration: InputDecoration(
                           hintText: 'Choose bank',
                           hintStyle: const TextStyle(fontSize: 13),
-                          contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                          contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
                           border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
                           isDense: true,
                           suffixIcon: const Icon(Icons.arrow_drop_down),
@@ -1035,38 +1141,53 @@ class _PaymentFormState extends State<PaymentForm> {
                       child: QrImageView(
                         data: "upi://pay?pa=KADAIKULANARPANIMANDRAM@iob&pn=Poondurai%20Kaadaikulam%20Narpanimandram&cu=INR",
                         version: QrVersions.auto,
-                        size: 200.0,
+                        size: isMobile ? 170.0 : 200.0,
                       ),
                     ),
                     const SizedBox(height: 16),
                     const Text(
                       'UPI ID:',
-                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: const Color(0xFF64748B)),
+                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Color(0xFF64748B)),
                     ),
-                    const SizedBox(height: 4),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const Text(
-                          'KADAIKULANARPANIMANDRAM@iob',
-                          style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: const Color(0xFF5D1712)),
-                        ),
-                        const SizedBox(width: 8),
-                        IconButton(
-                          icon: const Icon(Icons.copy, size: 20, color: Color(0xFF5D1712)),
-                          tooltip: 'Copy UPI ID',
-                          onPressed: () {
-                            Clipboard.setData(const ClipboardData(text: 'KADAIKULANARPANIMANDRAM@iob'));
-                            showStatusDialog(
-                              context,
-                              title: 'Success',
-                              message: 'UPI ID copied to clipboard.',
-                              type: DialogType.success,
-                            );
-                          },
-                        ),
-                      ],
+                    const SizedBox(height: 6),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFF8FAFC),
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(color: const Color(0xFFE2E8F0)),
+                      ),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Flexible(
+                            child: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: const Text(
+                                'KADAIKULANARPANIMANDRAM@iob',
+                                style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: Color(0xFF5D1712)),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                          IconButton(
+                            icon: const Icon(Icons.copy, size: 18, color: Color(0xFF5D1712)),
+                            tooltip: 'Copy UPI ID',
+                            padding: const EdgeInsets.all(4),
+                            constraints: const BoxConstraints(),
+                            onPressed: () {
+                              Clipboard.setData(const ClipboardData(text: 'KADAIKULANARPANIMANDRAM@iob'));
+                              showStatusDialog(
+                                context,
+                                title: 'Success',
+                                message: 'UPI ID copied to clipboard.',
+                                type: DialogType.success,
+                              );
+                            },
+                          ),
+                        ],
+                      ),
                     ),
                     const SizedBox(height: 24),
                     Container(
@@ -1228,7 +1349,7 @@ class _PaymentFormState extends State<PaymentForm> {
             onTap: _pickImage,
             child: Container(
               width: double.infinity,
-              padding: const EdgeInsets.symmetric(vertical: 24),
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 20),
               decoration: BoxDecoration(
                 color: const Color(0xFFF8FAFC),
                 borderRadius: BorderRadius.circular(8),
@@ -1238,7 +1359,11 @@ class _PaymentFormState extends State<PaymentForm> {
                 children: [
                   const Icon(Icons.cloud_upload_outlined, color: Color(0xFF64748B), size: 32),
                   const SizedBox(height: 8),
-                  Text(subtitleText, style: const TextStyle(fontSize: 13, color: Color(0xFF64748B))),
+                  Text(
+                    subtitleText,
+                    style: const TextStyle(fontSize: 13, color: Color(0xFF64748B)),
+                    textAlign: TextAlign.center,
+                  ),
                 ],
               ),
             ),
@@ -1323,23 +1448,50 @@ class _PaymentFormState extends State<PaymentForm> {
     }
   }
 
-  Widget _methodRadio(String value, IconData icon) {
+  Widget _methodRadio(String value, IconData icon, {bool expand = false}) {
     bool isSelected = _paymentMethod == value;
     return InkWell(
       onTap: () => _handlePaymentMethodChange(value),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Radio<String>(
-            value: value,
-            groupValue: _paymentMethod,
-            onChanged: (v) => _handlePaymentMethodChange(v!),
-            activeColor: const Color(0xFF5D1712),
+      borderRadius: BorderRadius.circular(8),
+      child: Container(
+        padding: EdgeInsets.symmetric(horizontal: expand ? 8 : 12, vertical: 8),
+        decoration: BoxDecoration(
+          color: isSelected ? const Color(0xFF5D1712).withValues(alpha: 0.06) : const Color(0xFFF8FAFC),
+          borderRadius: BorderRadius.circular(8),
+          border: Border.all(
+            color: isSelected ? const Color(0xFF5D1712) : const Color(0xFFE2E8F0),
+            width: isSelected ? 1.5 : 1,
           ),
-          Icon(icon, size: 20, color: isSelected ? const Color(0xFF5D1712) : const Color(0xFF64748B)),
-          const SizedBox(width: 8),
-          Text(value, style: TextStyle(fontSize: 14, fontWeight: isSelected ? FontWeight.bold : FontWeight.w500, color: isSelected ? const Color(0xFF2D1B18) : const Color(0xFF64748B))),
-        ],
+        ),
+        child: Row(
+          mainAxisSize: expand ? MainAxisSize.max : MainAxisSize.min,
+          children: [
+            Radio<String>(
+              value: value,
+              groupValue: _paymentMethod,
+              onChanged: (v) => _handlePaymentMethodChange(v!),
+              activeColor: const Color(0xFF5D1712),
+              visualDensity: VisualDensity.compact,
+              materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            ),
+            const SizedBox(width: 4),
+            Icon(icon, size: 18, color: isSelected ? const Color(0xFF5D1712) : const Color(0xFF64748B)),
+            const SizedBox(width: 6),
+            if (expand)
+              Expanded(
+                child: Text(
+                  value,
+                  style: TextStyle(fontSize: 13, fontWeight: isSelected ? FontWeight.bold : FontWeight.w500, color: isSelected ? const Color(0xFF2D1B18) : const Color(0xFF64748B)),
+                  overflow: TextOverflow.ellipsis,
+                ),
+              )
+            else
+              Text(
+                value,
+                style: TextStyle(fontSize: 14, fontWeight: isSelected ? FontWeight.bold : FontWeight.w500, color: isSelected ? const Color(0xFF2D1B18) : const Color(0xFF64748B)),
+              ),
+          ],
+        ),
       ),
     );
   }
@@ -1348,7 +1500,7 @@ class _PaymentFormState extends State<PaymentForm> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(label, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: const Color(0xFF64748B))),
+        Text(label, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Color(0xFF64748B))),
         const SizedBox(height: 6),
         TextFormField(
           controller: controller,
@@ -1358,7 +1510,7 @@ class _PaymentFormState extends State<PaymentForm> {
           inputFormatters: inputFormatters,
           decoration: InputDecoration(
             counterText: '',
-            contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
             border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
             isDense: true,
           ),
@@ -1382,6 +1534,7 @@ class _PaymentFormState extends State<PaymentForm> {
         const SizedBox(height: 6),
         DropdownButtonFormField<String>(
           value: _receiverType,
+          isExpanded: true,
           items: receiverTypes.map((type) => DropdownMenuItem(value: type, child: Text(type, style: const TextStyle(fontSize: 13)))).toList(),
           onChanged: _onReceiverTypeChanged,
           decoration: InputDecoration(
@@ -1486,28 +1639,36 @@ class _PaymentFormState extends State<PaymentForm> {
       );
     }
 
-    Widget confirmCheckbox = Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-      decoration: BoxDecoration(
-        color: _isConfirmed ? Colors.green.withValues(alpha: 0.05) : Colors.transparent,
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: _isConfirmed ? Colors.green.withValues(alpha: 0.3) : const Color(0xFFE2E8F0)),
-      ),
-      child: Row(
-        children: [
-          Checkbox(
-            value: _isConfirmed,
-            onChanged: (v) => setState(() => _isConfirmed = v!),
-            activeColor: Colors.green,
-          ),
-          const Expanded(child: Text('Confirm Details', style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: Color(0xFF059669)))),
-        ],
+    Widget confirmCheckbox = InkWell(
+      onTap: () => setState(() => _isConfirmed = !_isConfirmed),
+      borderRadius: BorderRadius.circular(8),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+        decoration: BoxDecoration(
+          color: _isConfirmed ? Colors.green.withValues(alpha: 0.05) : Colors.transparent,
+          borderRadius: BorderRadius.circular(8),
+          border: Border.all(color: _isConfirmed ? Colors.green.withValues(alpha: 0.3) : const Color(0xFFE2E8F0)),
+        ),
+        child: Row(
+          children: [
+            Checkbox(
+              value: _isConfirmed,
+              onChanged: (v) => setState(() => _isConfirmed = v!),
+              activeColor: Colors.green,
+              visualDensity: VisualDensity.compact,
+              materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            ),
+            const SizedBox(width: 6),
+            const Expanded(child: Text('Confirm Details', style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: Color(0xFF059669)))),
+          ],
+        ),
       ),
     );
 
     return _buildCard(
       title: 'Receiver Info',
       icon: Icons.person_add_alt_1_outlined,
+      isMobile: isMobile,
       child: isMobile 
         ? Column(
             crossAxisAlignment: CrossAxisAlignment.start,

@@ -41,6 +41,7 @@ class _CoordinatorsContentState extends State<CoordinatorsContent> {
   String _selectedPanchayat = 'All Panchayats';
   String _selectedVillage = 'All Villages';
   final TextEditingController _searchController = TextEditingController();
+  String _activeGlobalSearch = '';
   bool _showAssignView = false;
 
   List<String> _districts = ['All Districts'];
@@ -53,7 +54,7 @@ class _CoordinatorsContentState extends State<CoordinatorsContent> {
     super.initState();
     _showAssignView = widget.initialShowAssign;
     if (widget.globalSearchQuery != null) {
-      _searchController.text = widget.globalSearchQuery!;
+      _activeGlobalSearch = widget.globalSearchQuery!.trim();
     }
     _fetchDistricts();
     _fetchCoordinators();
@@ -63,7 +64,7 @@ class _CoordinatorsContentState extends State<CoordinatorsContent> {
   void didUpdateWidget(covariant CoordinatorsContent oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (widget.globalSearchQuery != oldWidget.globalSearchQuery) {
-      _searchController.text = widget.globalSearchQuery ?? '';
+      _activeGlobalSearch = (widget.globalSearchQuery ?? '').trim();
       _fetchCoordinators();
     }
   }
@@ -139,7 +140,10 @@ class _CoordinatorsContentState extends State<CoordinatorsContent> {
       if (_selectedTaluk != 'All Taluks') queryParams['taluk'] = _selectedTaluk;
       if (_selectedPanchayat != 'All Panchayats') queryParams['panchayat'] = _selectedPanchayat;
       if (_selectedVillage != 'All Villages') queryParams['village'] = _selectedVillage;
-      if (_searchController.text.isNotEmpty) queryParams['search'] = _searchController.text;
+      final effectiveSearch = _searchController.text.trim().isNotEmpty
+          ? _searchController.text.trim()
+          : _activeGlobalSearch;
+      if (effectiveSearch.isNotEmpty) queryParams['search'] = effectiveSearch;
 
       final uri = Uri.parse('${ApiConfig.baseUrl}/api/coordinators').replace(queryParameters: queryParams);
       final response = await http.get(uri);
@@ -908,13 +912,17 @@ class _CoordinatorsContentState extends State<CoordinatorsContent> {
                   height: 40,
                   child: TextField(
                     controller: _searchController,
-                    onSubmitted: (_) => _fetchCoordinators(),
+                    onSubmitted: (_) {
+                      _activeGlobalSearch = '';
+                      _fetchCoordinators();
+                    },
                     decoration: InputDecoration(
                       hintText: 'Search...',
                       prefixIcon: const Icon(Icons.search, size: 18),
                       suffixIcon: IconButton(
                         icon: const Icon(Icons.refresh, size: 18),
                         onPressed: () {
+                          _activeGlobalSearch = '';
                           _searchController.clear();
                           setState(() {
                             _selectedDistrict = 'All Districts';

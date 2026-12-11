@@ -24,6 +24,8 @@ class _EventsContentState extends State<EventsContent> {
   String? _error;
   final ScrollController _scrollController = ScrollController();
   String _selectedTab = 'Upcoming';
+  static const int _mobilePageSize = 10;
+  int _mobileVisibleCount = _mobilePageSize;
 
   List<dynamic> get _filteredEvents {
     List<dynamic> filtered = _events;
@@ -83,6 +85,14 @@ class _EventsContentState extends State<EventsContent> {
   void initState() {
     super.initState();
     _fetchEvents();
+  }
+
+  @override
+  void didUpdateWidget(covariant EventsContent oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.globalSearchQuery != oldWidget.globalSearchQuery) {
+      _mobileVisibleCount = _mobilePageSize;
+    }
   }
 
   @override
@@ -908,7 +918,10 @@ class _EventsContentState extends State<EventsContent> {
       children: tabOptions.map((tab) {
         final isSelected = _selectedTab == tab;
         Widget tabWidget = GestureDetector(
-          onTap: () => setState(() => _selectedTab = tab),
+          onTap: () => setState(() {
+            _selectedTab = tab;
+            _mobileVisibleCount = _mobilePageSize;
+          }),
           child: Container(
             padding: EdgeInsets.symmetric(vertical: 10, horizontal: isMobile ? 4 : 24),
             decoration: BoxDecoration(
@@ -962,6 +975,7 @@ class _EventsContentState extends State<EventsContent> {
         final isMobile = constraints.maxWidth < 900;
         
         return SingleChildScrollView(
+          physics: const AlwaysScrollableScrollPhysics(),
           padding: const EdgeInsets.all(16),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -1018,47 +1032,59 @@ class _EventsContentState extends State<EventsContent> {
             
             const SizedBox(height: 12),
             if (isMobile)
-              Column(
-                children: [
-                  _events.isEmpty && !_isLoading
-                    ? const Padding(
-                        padding: EdgeInsets.all(32),
-                        child: Center(child: Text('No events found', style: TextStyle(color: Colors.black54))),
-                      )
-                    : ListView.separated(
+              Builder(
+                builder: (context) {
+                  final filtered = _filteredEvents;
+                  final visibleCount = filtered.length < _mobileVisibleCount ? filtered.length : _mobileVisibleCount;
+                  if (filtered.isEmpty && !_isLoading) {
+                    return const Padding(
+                      padding: EdgeInsets.all(32),
+                      child: Center(child: Text('No events found', style: TextStyle(color: Colors.black54))),
+                    );
+                  }
+                  return Column(
+                    children: [
+                      ListView.separated(
                         shrinkWrap: true,
                         physics: const NeverScrollableScrollPhysics(),
-                        itemCount: _filteredEvents.length,
-                        separatorBuilder: (context, index) => const SizedBox(height: 16),
+                        itemCount: visibleCount,
+                        separatorBuilder: (context, index) => const SizedBox(height: 12),
                         itemBuilder: (context, index) {
-                          return _buildEventCard(_filteredEvents[index], index);
+                          return _buildEventCard(filtered[index], index);
                         },
                       ),
-                  const SizedBox(height: 16),
-                  Container(
-                    padding: const EdgeInsets.all(16),
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: const Color(0xFFE2E8F0)),
-                    ),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Expanded(child: Text(_isLoading ? '' : '${AppLocalizations.of(context)?.totalEvents ?? "Total Events:"} ${_filteredEvents.length}', style: const TextStyle(color: Colors.black54, fontWeight: FontWeight.w500), overflow: TextOverflow.ellipsis)),
-                        const Row(
-                          children: [
-                            Icon(Icons.chevron_left, color: Colors.black26),
-                            SizedBox(width: 16),
-                            CircleAvatar(radius: 14, backgroundColor: const Color(0xFF5D1712), child: Text('1', style: TextStyle(color: Colors.white, fontSize: 12))),
-                            SizedBox(width: 16),
-                            Icon(Icons.chevron_right, color: Colors.black26),
-                          ],
+                      const SizedBox(height: 14),
+                      Text(
+                        'Showing $visibleCount of ${filtered.length} events',
+                        style: const TextStyle(fontSize: 12, color: Colors.black54, fontWeight: FontWeight.w500),
+                      ),
+                      if (visibleCount < filtered.length) ...[
+                        const SizedBox(height: 10),
+                        SizedBox(
+                          width: double.infinity,
+                          child: OutlinedButton.icon(
+                            onPressed: () {
+                              setState(() {
+                                _mobileVisibleCount += _mobilePageSize;
+                              });
+                            },
+                            icon: const Icon(Icons.expand_more),
+                            label: const Text(
+                              'Load More',
+                              style: TextStyle(fontWeight: FontWeight.w600),
+                            ),
+                            style: OutlinedButton.styleFrom(
+                              foregroundColor: const Color(0xFF5D1712),
+                              side: const BorderSide(color: Color(0xFF5D1712)),
+                              padding: const EdgeInsets.symmetric(vertical: 12),
+                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                            ),
+                          ),
                         ),
                       ],
-                    ),
-                  ),
-                ],
+                    ],
+                  );
+                },
               )
             else
               // Table Container
@@ -1375,73 +1401,392 @@ class _EventsContentState extends State<EventsContent> {
     );
   }
 
-  Widget _buildEventCard(dynamic event, int index) {
-    return Container(
-      width: double.infinity,
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withOpacity(0.04),
-            blurRadius: 12,
-            offset: const Offset(0, 6),
-          ),
-        ],
-        border: Border.all(color: const Color(0xFFE2E8F0)),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.all(18.0),
+  (String, Color) _getEventStatusLabel(dynamic event) {
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    DateTime? fromDate;
+    DateTime? toDate;
+    try {
+      if (event['From_date'] != null && event['From_date'].toString().isNotEmpty && event['From_date'] != 'N/A') {
+        final p = DateTime.parse(event['From_date'].toString());
+        fromDate = DateTime(p.year, p.month, p.day);
+      }
+    } catch (_) {}
+    try {
+      if (event['To_date'] != null && event['To_date'].toString().isNotEmpty && event['To_date'] != 'N/A') {
+        final p = DateTime.parse(event['To_date'].toString());
+        toDate = DateTime(p.year, p.month, p.day);
+      }
+    } catch (_) {}
+
+    if (fromDate != null && fromDate.isAfter(today)) {
+      return ('Upcoming', const Color(0xFF1D4ED8));
+    }
+    if (toDate != null && toDate.isBefore(today)) {
+      return ('Completed', const Color(0xFF64748B));
+    }
+    if (fromDate != null && toDate == null && fromDate.isBefore(today)) {
+      return ('Completed', const Color(0xFF64748B));
+    }
+    return ('Ongoing', const Color(0xFF15803D));
+  }
+
+  void _showEventDetailsSheet(dynamic event) {
+    final (statusLabel, statusColor) = _getEventStatusLabel(event);
+    final eventName = (event['EventName'] ?? 'N/A').toString();
+    final hasImage = event['Image'] != null &&
+        event['Image'].toString().isNotEmpty &&
+        event['Image'].toString() != 'null' &&
+        event['Image'].toString() != 'N/A';
+    final imageUrl = hasImage ? Uri.encodeFull('${ApiConfig.baseUrl}/assets/uploads/${event['Image']}') : '';
+    final deadline = (event['payment_deadline'] ?? event['PaymentDeadline'] ?? event['LastDate'] ?? '').toString().trim();
+    final description = (event['Description'] ?? event['description'] ?? event['EventDescription'] ?? '').toString().trim();
+    final venue = (event['Venue'] ?? event['venue'] ?? event['Location'] ?? event['location'] ?? '').toString().trim();
+
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (sheetCtx) => Container(
+        constraints: BoxConstraints(
+          maxHeight: MediaQuery.of(context).size.height * 0.85,
+        ),
+        decoration: const BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+        ),
         child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
           children: [
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Expanded(
-                  child: Row(
-                    children: [
-                      Container(
-                        padding: const EdgeInsets.all(8),
-                        decoration: const BoxDecoration(
-                          color: Color(0xFFFFF3E0),
-                          shape: BoxShape.circle,
-                        ),
-                        child: const Icon(
-                          Icons.event,
-                          color: Colors.orange,
-                          size: 20,
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Text(
-                          event['EventName'] ?? 'N/A',
+            const SizedBox(height: 10),
+            Container(
+              width: 40,
+              height: 4,
+              decoration: BoxDecoration(
+                color: Colors.grey.shade300,
+                borderRadius: BorderRadius.circular(2),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(18, 14, 10, 8),
+              child: Row(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(8),
+                    decoration: const BoxDecoration(
+                      color: Color(0xFFFFF3E0),
+                      shape: BoxShape.circle,
+                    ),
+                    child: const Icon(Icons.event, color: Colors.orange, size: 22),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          eventName,
                           style: const TextStyle(
-                            fontSize: 16,
+                            fontSize: 18,
                             fontWeight: FontWeight.bold,
                             color: Color(0xFF2D1B18),
                           ),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
+                        ),
+                        const SizedBox(height: 4),
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                          decoration: BoxDecoration(
+                            color: statusColor.withValues(alpha: 0.1),
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(color: statusColor.withValues(alpha: 0.3)),
+                          ),
+                          child: Text(
+                            statusLabel,
+                            style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: statusColor),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.close, color: Colors.black54),
+                    onPressed: () => Navigator.pop(sheetCtx),
+                  ),
+                ],
+              ),
+            ),
+            const Divider(height: 1, color: Color(0xFFE2E8F0)),
+            Flexible(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.fromLTRB(18, 16, 18, 20),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (hasImage) ...[
+                      InkWell(
+                        onTap: () => _showFullScreenImage(imageUrl),
+                        borderRadius: BorderRadius.circular(12),
+                        child: ClipRRect(
+                          borderRadius: BorderRadius.circular(12),
+                          child: Image.network(
+                            imageUrl,
+                            width: double.infinity,
+                            height: 180,
+                            fit: BoxFit.cover,
+                            errorBuilder: (_, __, ___) => Container(
+                              height: 120,
+                              width: double.infinity,
+                              color: Colors.grey.shade100,
+                              child: Icon(Icons.image_not_supported, color: Colors.grey.shade400, size: 40),
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+                    ],
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(14),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF5D1712).withValues(alpha: 0.06),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: const Color(0xFF5D1712).withValues(alpha: 0.18)),
+                      ),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Text(
+                            AppLocalizations.of(context)?.taxAmount ?? 'EVENT FEE / TAX AMOUNT',
+                            style: const TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.bold,
+                              color: Color(0xFF5D1712),
+                              letterSpacing: 0.4,
+                            ),
+                          ),
+                          Text(
+                            '₹ ${_formatCurrency(event['TaxAmount'])}',
+                            style: const TextStyle(
+                              fontSize: 18,
+                              fontWeight: FontWeight.w800,
+                              color: Color(0xFF5D1712),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(14),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFF8FAFC),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: const Color(0xFFE2E8F0)),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            AppLocalizations.of(context)?.durationHeader ?? 'SCHEDULE',
+                            style: const TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.bold,
+                              color: Colors.black54,
+                              letterSpacing: 0.5,
+                            ),
+                          ),
+                          const SizedBox(height: 10),
+                          _buildDetailSheetRow(
+                            Icons.play_circle_outline,
+                            AppLocalizations.of(context)?.fromDate ?? 'Start Date',
+                            _formatDate(event['From_date']),
+                          ),
+                          const SizedBox(height: 8),
+                          _buildDetailSheetRow(
+                            Icons.stop_circle_outlined,
+                            AppLocalizations.of(context)?.toDate ?? 'End Date',
+                            _formatDate(event['To_date']),
+                          ),
+                          if (deadline.isNotEmpty && deadline != 'N/A' && deadline != 'null') ...[
+                            const SizedBox(height: 8),
+                            _buildDetailSheetRow(
+                              Icons.event_busy_outlined,
+                              'Payment Deadline',
+                              _formatDate(deadline),
+                            ),
+                          ],
+                          if (venue.isNotEmpty && venue != 'N/A' && venue != 'null') ...[
+                            const SizedBox(height: 8),
+                            _buildDetailSheetRow(Icons.location_on_outlined, 'Venue', venue),
+                          ],
+                        ],
+                      ),
+                    ),
+                    if (description.isNotEmpty && description != 'N/A' && description != 'null') ...[
+                      const SizedBox(height: 14),
+                      Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.all(14),
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(color: const Color(0xFFE2E8F0)),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Text(
+                              'DESCRIPTION',
+                              style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.bold,
+                                color: Colors.black54,
+                                letterSpacing: 0.5,
+                              ),
+                            ),
+                            const SizedBox(height: 6),
+                            Text(
+                              description,
+                              style: const TextStyle(fontSize: 14, color: Color(0xFF334155), height: 1.5),
+                            ),
+                          ],
                         ),
                       ),
                     ],
-                  ),
+                    const SizedBox(height: 18),
+                    SizedBox(
+                      width: double.infinity,
+                      child: ElevatedButton(
+                        onPressed: () => Navigator.pop(sheetCtx),
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: const Color(0xFF5D1712),
+                          foregroundColor: Colors.white,
+                          padding: const EdgeInsets.symmetric(vertical: 13),
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                        ),
+                        child: const Text('Close', style: TextStyle(fontWeight: FontWeight.bold)),
+                      ),
+                    ),
+                  ],
                 ),
-                if (widget.role == 1)
-                  Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      _buildIconButton(Icons.edit_outlined, const Color(0xFF5D1712), () => _showUpdateEventDialog(event), tooltip: 'Edit'),
-                      const SizedBox(width: 8),
-                      _buildIconButton(Icons.delete_outline, Colors.red, () => _showDeleteConfirmationDialog(event), tooltip: 'Delete'),
-                    ],
-                  ),
-              ],
+              ),
             ),
-            const SizedBox(height: 12),
-            const Divider(height: 24, color: Color(0xFFE2E8F0)),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildDetailSheetRow(IconData icon, String label, String value) {
+    return Row(
+      children: [
+        Icon(icon, size: 16, color: const Color(0xFF64748B)),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Text(
+            label.replaceAll(':', ''),
+            style: const TextStyle(fontSize: 13, color: Color(0xFF64748B), fontWeight: FontWeight.w500),
+          ),
+        ),
+        Text(
+          value,
+          style: const TextStyle(fontSize: 13.5, color: Color(0xFF1E293B), fontWeight: FontWeight.w700),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildEventCard(dynamic event, int index) {
+    final (statusLabel, statusColor) = _getEventStatusLabel(event);
+
+    return Material(
+      color: Colors.white,
+      borderRadius: BorderRadius.circular(16),
+      child: InkWell(
+        onTap: () => _showEventDetailsSheet(event),
+        borderRadius: BorderRadius.circular(16),
+        child: Container(
+          width: double.infinity,
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(16),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: 0.04),
+                blurRadius: 12,
+                offset: const Offset(0, 6),
+              ),
+            ],
+            border: Border.all(color: const Color(0xFFE2E8F0)),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.all(16.0),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Expanded(
+                      child: Row(
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.all(8),
+                            decoration: const BoxDecoration(
+                              color: Color(0xFFFFF3E0),
+                              shape: BoxShape.circle,
+                            ),
+                            child: const Icon(
+                              Icons.event,
+                              color: Colors.orange,
+                              size: 20,
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  event['EventName'] ?? 'N/A',
+                                  style: const TextStyle(
+                                    fontSize: 16,
+                                    fontWeight: FontWeight.bold,
+                                    color: Color(0xFF2D1B18),
+                                  ),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                                const SizedBox(height: 3),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                                  decoration: BoxDecoration(
+                                    color: statusColor.withValues(alpha: 0.1),
+                                    borderRadius: BorderRadius.circular(10),
+                                  ),
+                                  child: Text(
+                                    statusLabel,
+                                    style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: statusColor),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    if (widget.role == 1)
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          _buildIconButton(Icons.edit_outlined, const Color(0xFF5D1712), () => _showUpdateEventDialog(event), tooltip: 'Edit'),
+                          const SizedBox(width: 8),
+                          _buildIconButton(Icons.delete_outline, Colors.red, () => _showDeleteConfirmationDialog(event), tooltip: 'Delete'),
+                        ],
+                      ),
+                  ],
+                ),
+                const Divider(height: 20, color: Color(0xFFE2E8F0)),
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -1562,10 +1907,24 @@ class _EventsContentState extends State<EventsContent> {
                 ),
               ],
             ),
+            const SizedBox(height: 12),
+            const Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: [
+                Text(
+                  'View Details',
+                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Color(0xFF5D1712)),
+                ),
+                SizedBox(width: 4),
+                Icon(Icons.arrow_forward_ios, size: 12, color: Color(0xFF5D1712)),
+              ],
+            ),
           ],
         ),
       ),
-    );
+    ),
+  ),
+  );
   }
 
   Widget _buildIconButton(IconData icon, Color color, VoidCallback onPressed, {String? tooltip}) {

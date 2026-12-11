@@ -35,6 +35,7 @@ class _ProfessionalsContentState extends State<ProfessionalsContent> {
   bool _isLoading = true;
   late String _selectedCategory; // 'ALL', 'Doctor', 'Lawyer'
   String _searchQuery = '';
+  String _activeGlobalSearch = '';
   List<dynamic> _professionals = [];
   final TextEditingController _searchController = TextEditingController();
 
@@ -45,7 +46,7 @@ class _ProfessionalsContentState extends State<ProfessionalsContent> {
     super.initState();
     _selectedCategory = widget.initialCategory;
     if (widget.globalSearchQuery != null && widget.globalSearchQuery!.isNotEmpty) {
-      _searchQuery = widget.globalSearchQuery!;
+      _activeGlobalSearch = widget.globalSearchQuery!.trim();
     }
     _fetchProfessionals();
   }
@@ -60,7 +61,7 @@ class _ProfessionalsContentState extends State<ProfessionalsContent> {
     }
     if (widget.globalSearchQuery != oldWidget.globalSearchQuery &&
         widget.globalSearchQuery != null) {
-      _searchQuery = widget.globalSearchQuery!;
+      _activeGlobalSearch = widget.globalSearchQuery!.trim();
       shouldRefetch = true;
     }
     if (shouldRefetch) {
@@ -74,13 +75,29 @@ class _ProfessionalsContentState extends State<ProfessionalsContent> {
     super.dispose();
   }
 
+  void _triggerSearch() {
+    _activeGlobalSearch = '';
+    final trimmed = _searchController.text.trim();
+    if (_searchController.text != trimmed) {
+      _searchController.value = TextEditingValue(
+        text: trimmed,
+        selection: TextSelection.collapsed(offset: trimmed.length),
+      );
+    }
+    setState(() => _searchQuery = trimmed);
+    _fetchProfessionals();
+  }
+
   Future<void> _fetchProfessionals() async {
     setState(() => _isLoading = true);
     try {
+      final effectiveSearch = _searchQuery.trim().isNotEmpty
+          ? _searchQuery.trim()
+          : _activeGlobalSearch;
       final uri = Uri.parse(ApiConfig.professionals).replace(
         queryParameters: {
           if (_selectedCategory != 'ALL') 'category': _selectedCategory,
-          if (_searchQuery.trim().isNotEmpty) 'search': _searchQuery.trim(),
+          if (effectiveSearch.isNotEmpty) 'search': effectiveSearch,
         },
       );
       final response = await http.get(uri);
@@ -1212,56 +1229,77 @@ class _ProfessionalsContentState extends State<ProfessionalsContent> {
                 ),
                 if (isNarrow) const SizedBox(height: 12) else const Spacer(),
               ],
-              // Search Field
+              // Search Field + Search Button
               SizedBox(
-                width: isNarrow ? double.infinity : 320,
-                child: TextField(
-                  controller: _searchController,
-                  decoration: InputDecoration(
-                    hintText: _selectedCategory == 'Doctor'
-                        ? (isTamil ? 'மருத்துவர் பெயர், சிறப்புத் துறை, ஊர்...' : 'Search doctor, specialty, native...')
-                        : (_selectedCategory == 'Lawyer'
-                            ? (isTamil ? 'வழக்கறிஞர் பெயர், துறை, நீதிமன்றம், ஊர்...' : 'Search lawyer, practice, native...')
-                            : (isTamil ? 'பெயர், ஊர், சிறப்பு துறை தேட...' : 'Search name, native, specialization...')),
-                    hintStyle: const TextStyle(fontSize: 13, color: Color(0xFF94A3B8)),
-                    prefixIcon: const Icon(Icons.search, size: 20, color: primaryMaroon),
-                    suffixIcon: _searchController.text.isNotEmpty
-                        ? IconButton(
-                            icon: const Icon(Icons.clear, size: 18),
-                            onPressed: () {
-                              _searchController.clear();
-                              setState(() => _searchQuery = '');
-                              _fetchProfessionals();
-                            },
-                          )
-                        : null,
-                    isDense: true,
-                    contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                    filled: true,
-                    fillColor: const Color(0xFFFAFAF9),
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(10),
-                      borderSide: const BorderSide(color: Color(0xFFCBD5E1)),
+                width: isNarrow ? double.infinity : 410,
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        controller: _searchController,
+                        decoration: InputDecoration(
+                          hintText: _selectedCategory == 'Doctor'
+                              ? (isTamil ? 'மருத்துவர் பெயர், சிறப்புத் துறை, ஊர்...' : 'Search doctor, specialty, native...')
+                              : (_selectedCategory == 'Lawyer'
+                                  ? (isTamil ? 'வழக்கறிஞர் பெயர், துறை, நீதிமன்றம், ஊர்...' : 'Search lawyer, practice, native...')
+                                  : (isTamil ? 'பெயர், ஊர், சிறப்பு துறை தேட...' : 'Search name, native, specialization...')),
+                          hintStyle: const TextStyle(fontSize: 13, color: Color(0xFF94A3B8)),
+                          prefixIcon: IconButton(
+                            icon: const Icon(Icons.search, size: 20, color: primaryMaroon),
+                            tooltip: isTamil ? 'தேடு' : 'Search',
+                            onPressed: _triggerSearch,
+                          ),
+                          suffixIcon: _searchController.text.isNotEmpty
+                              ? IconButton(
+                                  icon: const Icon(Icons.clear, size: 18),
+                                  onPressed: () {
+                                    _activeGlobalSearch = '';
+                                    _searchController.clear();
+                                    setState(() => _searchQuery = '');
+                                    _fetchProfessionals();
+                                  },
+                                )
+                              : null,
+                          isDense: true,
+                          contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                          filled: true,
+                          fillColor: const Color(0xFFFAFAF9),
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(10),
+                            borderSide: const BorderSide(color: Color(0xFFCBD5E1)),
+                          ),
+                          enabledBorder: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(10),
+                            borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
+                          ),
+                          focusedBorder: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(10),
+                            borderSide: const BorderSide(color: primaryMaroon, width: 1.8),
+                          ),
+                        ),
+                        onSubmitted: (_) => _triggerSearch(),
+                        onChanged: (val) {
+                          setState(() {});
+                          if (val.trim().isEmpty && _searchQuery.isNotEmpty) {
+                            setState(() => _searchQuery = '');
+                            _fetchProfessionals();
+                          }
+                        },
+                      ),
                     ),
-                    enabledBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(10),
-                      borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
+                    const SizedBox(width: 8),
+                    ElevatedButton.icon(
+                      onPressed: _triggerSearch,
+                      icon: const Icon(Icons.search, size: 18),
+                      label: Text(isTamil ? 'தேடு' : 'Search'),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: primaryMaroon,
+                        foregroundColor: Colors.white,
+                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                      ),
                     ),
-                    focusedBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(10),
-                      borderSide: const BorderSide(color: primaryMaroon, width: 1.8),
-                    ),
-                  ),
-                  onSubmitted: (val) {
-                    setState(() => _searchQuery = val.trim());
-                    _fetchProfessionals();
-                  },
-                  onChanged: (val) {
-                    if (val.isEmpty && _searchQuery.isNotEmpty) {
-                      setState(() => _searchQuery = '');
-                      _fetchProfessionals();
-                    }
-                  },
+                  ],
                 ),
               ),
             ],

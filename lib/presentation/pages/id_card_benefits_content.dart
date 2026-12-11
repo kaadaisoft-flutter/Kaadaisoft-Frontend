@@ -1,10 +1,14 @@
-import 'package:flutter/material.dart';
-import 'package:shared_preferences/shared_preferences.dart';
-import 'package:http/http.dart' as http;
 import 'dart:convert';
-import '../../utils/api_config.dart';
-import 'package:url_launcher/url_launcher.dart';
+import 'dart:io';
+import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/material.dart';
+import 'package:http/http.dart' as http;
 import 'package:qr_flutter/qr_flutter.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import '../../utils/api_config.dart';
+import '../../utils/download_helper.dart';
+import '../../utils/notification_helper.dart';
 
 class IdCardBenefitsContent extends StatefulWidget {
   const IdCardBenefitsContent({super.key});
@@ -15,6 +19,7 @@ class IdCardBenefitsContent extends StatefulWidget {
 
 class _IdCardBenefitsContentState extends State<IdCardBenefitsContent> {
   bool _isTamil = true;
+  bool _isDownloadingIdCard = false;
   Map<String, dynamic>? _userData;
   int? _userId;
 
@@ -42,6 +47,72 @@ class _IdCardBenefitsContentState extends State<IdCardBenefitsContent> {
       }
     } catch (e) {
       debugPrint('Error fetching user data for ID card: $e');
+    }
+  }
+
+  Future<void> _downloadIdCard() async {
+    if (_userId == null || _isDownloadingIdCard) return;
+    setState(() => _isDownloadingIdCard = true);
+    try {
+      final url = '${ApiConfig.baseUrl}/api/download-id-card/$_userId?origin=${ApiConfig.webOrigin}';
+      final response = await http.get(Uri.parse(url));
+      if (response.statusCode == 200 && response.bodyBytes.isNotEmpty) {
+        final fallbackId = (_userData?['Familymembershipid'] ?? _userId).toString();
+        String fileName = 'ID_Card_$fallbackId.pdf';
+        final disposition = response.headers['content-disposition'];
+        if (disposition != null) {
+          final match = RegExp(r'filename="?([^"]+)"?').firstMatch(disposition);
+          if (match != null && match.group(1) != null && match.group(1)!.trim().isNotEmpty) {
+            fileName = match.group(1)!.trim();
+          }
+        }
+
+        if (kIsWeb) {
+          downloadFileBytes(response.bodyBytes, fileName, mimeType: 'application/pdf');
+          if (mounted) {
+            NotificationHelper.showSuccess(
+              context,
+              _isTamil ? 'அடையாள அட்டை பதிவிறக்கப்பட்டது.' : 'ID Card downloaded successfully.',
+            );
+          }
+        } else {
+          final savedPath = await FilePicker.saveFile(
+            dialogTitle: 'Save ID Card',
+            fileName: fileName,
+            type: FileType.custom,
+            allowedExtensions: ['pdf'],
+            bytes: response.bodyBytes,
+          );
+          if (savedPath != null && savedPath.isNotEmpty) {
+            if (!Platform.isAndroid && !Platform.isIOS && !savedPath.startsWith('content://')) {
+              await File(savedPath).writeAsBytes(response.bodyBytes);
+            }
+            if (mounted) {
+              NotificationHelper.showSuccess(
+                context,
+                _isTamil ? 'அடையாள அட்டை சாதனத்தில் சேமிக்கப்பட்டது.' : 'ID Card saved to device.',
+              );
+            }
+          }
+        }
+      } else {
+        if (mounted) {
+          NotificationHelper.showError(
+            context,
+            _isTamil ? 'அடையாள அட்டையைப் பதிவிறக்க முடியவில்லை.' : 'Failed to download ID Card.',
+          );
+        }
+      }
+    } catch (e) {
+      debugPrint('Error downloading ID card: $e');
+      if (mounted) {
+        NotificationHelper.showError(
+          context,
+          _isTamil ? 'அடையாள அட்டையைப் பதிவிறக்க முடியவில்லை.' : 'Could not download ID Card.',
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _isDownloadingIdCard = false);
     }
   }
 
@@ -240,11 +311,14 @@ class _IdCardBenefitsContentState extends State<IdCardBenefitsContent> {
                         children: [
                           if (_userId != null)
                             ElevatedButton.icon(
-                              onPressed: () {
-                                final url = '${ApiConfig.baseUrl}/api/download-id-card/$_userId?origin=${ApiConfig.webOrigin}';
-                                launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
-                              },
-                              icon: const Icon(Icons.file_download_outlined, size: 18),
+                              onPressed: _isDownloadingIdCard ? null : _downloadIdCard,
+                              icon: _isDownloadingIdCard
+                                  ? const SizedBox(
+                                      width: 16,
+                                      height: 16,
+                                      child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                                    )
+                                  : const Icon(Icons.file_download_outlined, size: 18),
                               label: Text(_isTamil ? 'அடையாள அட்டையைப் பதிவிறக்க' : 'Download ID Card', style: const TextStyle(fontWeight: FontWeight.bold)),
                               style: ElevatedButton.styleFrom(
                                 backgroundColor: const Color(0xFF5D1712),
@@ -317,11 +391,14 @@ class _IdCardBenefitsContentState extends State<IdCardBenefitsContent> {
                         children: [
                           if (_userId != null) ...[
                             ElevatedButton.icon(
-                              onPressed: () {
-                                final url = '${ApiConfig.baseUrl}/api/download-id-card/$_userId?origin=${ApiConfig.webOrigin}';
-                                launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
-                              },
-                              icon: const Icon(Icons.file_download_outlined, size: 18),
+                              onPressed: _isDownloadingIdCard ? null : _downloadIdCard,
+                              icon: _isDownloadingIdCard
+                                  ? const SizedBox(
+                                      width: 16,
+                                      height: 16,
+                                      child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                                    )
+                                  : const Icon(Icons.file_download_outlined, size: 18),
                               label: Text(_isTamil ? 'அடையாள அட்டையைப் பதிவிறக்க' : 'Download ID Card', style: const TextStyle(fontWeight: FontWeight.bold)),
                               style: ElevatedButton.styleFrom(
                                 backgroundColor: const Color(0xFF5D1712),
