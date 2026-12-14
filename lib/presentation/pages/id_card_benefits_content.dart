@@ -20,6 +20,7 @@ class IdCardBenefitsContent extends StatefulWidget {
 class _IdCardBenefitsContentState extends State<IdCardBenefitsContent> {
   bool _isTamil = true;
   bool _isDownloadingIdCard = false;
+  int _imageTimestamp = DateTime.now().millisecondsSinceEpoch;
   Map<String, dynamic>? _userData;
   int? _userId;
 
@@ -41,6 +42,7 @@ class _IdCardBenefitsContentState extends State<IdCardBenefitsContent> {
           if (mounted) {
             setState(() {
               _userData = data['data'];
+              _imageTimestamp = DateTime.now().millisecondsSinceEpoch;
             });
           }
         }
@@ -494,7 +496,7 @@ class _IdCardBenefitsContentState extends State<IdCardBenefitsContent> {
                             ],
                           ),
                         ),
-                      _FlipCard(userData: _userData),
+                      _FlipCard(userData: _userData, imageTimestamp: _imageTimestamp),
                     ],
                   );
 
@@ -627,7 +629,8 @@ class _IdCardBenefitsContentState extends State<IdCardBenefitsContent> {
 
 class _FlipCard extends StatefulWidget {
   final Map<String, dynamic>? userData;
-  const _FlipCard({this.userData});
+  final int imageTimestamp;
+  const _FlipCard({this.userData, this.imageTimestamp = 0});
 
   @override
   State<_FlipCard> createState() => _FlipCardState();
@@ -651,7 +654,7 @@ class _FlipCardState extends State<_FlipCard> {
     return ConstrainedBox(
       constraints: const BoxConstraints(maxWidth: 400),
       child: AspectRatio(
-        aspectRatio: 1.6,
+        aspectRatio: 1581 / 995,
         child: Container(
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(16),
@@ -665,7 +668,7 @@ class _FlipCardState extends State<_FlipCard> {
             ],
             image: DecorationImage(
               image: AssetImage(imagePath),
-              fit: BoxFit.cover,
+              fit: BoxFit.fill,
             ),
           ),
           child: (widget.userData != null && widget.userData!['is_disabled'] != true && widget.userData!['is_disabled'] != 1 && widget.userData!['is_disabled']?.toString().toLowerCase() != 'true')
@@ -722,31 +725,75 @@ class _FlipCardState extends State<_FlipCard> {
     );
   }
 
+  String? _resolveProfileImageUrl() {
+    final raw = (widget.userData?['Memberimage'] ?? widget.userData?['memberimage'] ?? '').toString().trim();
+    if (raw.isEmpty) return null;
+    final lower = raw.toLowerCase();
+    if (lower == 'null' || lower == 'none' || lower == 'n/a' || lower == '-') {
+      return null;
+    }
+
+    String resolved;
+    if (lower.startsWith('http://') || lower.startsWith('https://')) {
+      resolved = raw;
+    } else {
+      String cleanPath = raw.replaceAll('\\', '/').replaceFirst(RegExp(r'^/+'), '');
+      if (cleanPath.startsWith('assets/uploads/')) {
+        cleanPath = cleanPath.substring('assets/uploads/'.length);
+      } else if (cleanPath.startsWith('uploads/')) {
+        cleanPath = cleanPath.substring('uploads/'.length);
+      }
+      resolved = '${ApiConfig.baseUrl}/assets/uploads/$cleanPath';
+    }
+
+    final encoded = Uri.encodeFull(resolved);
+    if (widget.imageTimestamp > 0 && !encoded.contains('?')) {
+      return '$encoded?t=${widget.imageTimestamp}';
+    }
+    return encoded;
+  }
+
+  Widget _buildDefaultAvatar(double w) {
+    return Container(
+      color: const Color(0xFFF1F5F9),
+      alignment: Alignment.center,
+      child: Icon(
+        Icons.person,
+        size: w * 0.11,
+        color: const Color(0xFF94A3B8),
+      ),
+    );
+  }
+
   Widget _buildFrontContent() {
     return LayoutBuilder(
       builder: (context, constraints) {
         final w = constraints.maxWidth;
         final h = constraints.maxHeight;
-        
-        final hasProfileImage = widget.userData?['Memberimage'] != null && widget.userData!['Memberimage'].toString().isNotEmpty;
+        final photoUrl = _resolveProfileImageUrl();
 
         return Stack(
           children: [
             // Profile Photo Box
             Positioned(
-              left: w * 0.1239,
-              top: h * 0.3437,
-              width: w * 0.1897,
-              height: h * 0.3537,
+              left: w * 0.1165,
+              top: h * 0.3395,
+              width: w * 0.1975,
+              height: h * 0.3655,
               child: ClipRRect(
-                borderRadius: BorderRadius.circular(6),
-                child: hasProfileImage
-                    ? Image.network(
-                        '${ApiConfig.baseUrl}/assets/uploads/${widget.userData!['Memberimage']}',
-                        fit: BoxFit.cover,
-                        errorBuilder: (context, error, stackTrace) => Container(color: Colors.transparent),
-                      )
-                    : Container(color: Colors.transparent),
+                borderRadius: BorderRadius.circular(w * 0.018),
+                child: SizedBox.expand(
+                  child: photoUrl != null
+                      ? Image.network(
+                          photoUrl,
+                          width: double.infinity,
+                          height: double.infinity,
+                          fit: BoxFit.cover,
+                          alignment: Alignment.center,
+                          errorBuilder: (context, error, stackTrace) => _buildDefaultAvatar(w),
+                        )
+                      : _buildDefaultAvatar(w),
+                ),
               ),
             ),
             // Member ID Box (below photo)

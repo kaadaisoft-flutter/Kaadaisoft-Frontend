@@ -1021,9 +1021,14 @@ class _UpdateMemberRoleDialogState extends State<UpdateMemberRoleDialog> {
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Text(
-                  isTa ? 'கிராமங்கள் (Villages) *' : 'Villages *',
-                  style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: _darkBrown),
+                Text.rich(
+                  TextSpan(
+                    text: isTa ? 'கிராமங்கள் (Villages) ' : 'Villages ',
+                    style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: _darkBrown),
+                    children: const [
+                      TextSpan(text: '*', style: TextStyle(color: Colors.red)),
+                    ],
+                  ),
                 ),
                 if (_selectedDistrict != null && _selectedTaluk != null && _selectedPanchayat != null)
                   InkWell(

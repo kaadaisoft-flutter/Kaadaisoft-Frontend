@@ -1877,7 +1877,14 @@ class _MembersContentState extends State<MembersContent> {
                       controller: reasonController,
                       maxLines: 3,
                       decoration: InputDecoration(
-                        labelText: isTa ? 'முடக்குவதற்கான காரணம் *' : 'Reason for disabling *',
+                        label: Text.rich(
+                          TextSpan(
+                            text: isTa ? 'முடக்குவதற்கான காரணம் ' : 'Reason for disabling ',
+                            children: const [
+                              TextSpan(text: '*', style: TextStyle(color: Colors.red)),
+                            ],
+                          ),
+                        ),
                         hintText: isTa ? 'காரணத்தை உள்ளிடவும்...' : 'Enter reason for disabling member...',
                         alignLabelWithHint: true,
                         border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),

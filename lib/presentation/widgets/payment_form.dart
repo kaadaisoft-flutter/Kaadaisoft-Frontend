@@ -41,6 +41,7 @@ class _PaymentFormState extends State<PaymentForm> {
   final _refNoController = TextEditingController();
   final _chequeNoController = TextEditingController();
   final _upiIdController = TextEditingController();
+  final _senderNameController = TextEditingController();
 
   // Focus Nodes
   final _eventFocus = FocusNode();
@@ -51,6 +52,7 @@ class _PaymentFormState extends State<PaymentForm> {
   final _refNoFocus = FocusNode();
   final _chequeNoFocus = FocusNode();
   final _receiverFocus = FocusNode();
+  final _senderNameFocus = FocusNode();
 
   // State
   List<int> _years = [];
@@ -58,6 +60,8 @@ class _PaymentFormState extends State<PaymentForm> {
   int? _selectedYear;
   int? _selectedEventId;
   String? _paymentMethod;
+  String? _bankTransferType;
+  DateTime _bankTransferDate = DateTime.now();
   bool _isConfirmed = false;
   bool _isLoading = false;
   bool _isSummaryLoading = false;
@@ -89,6 +93,7 @@ class _PaymentFormState extends State<PaymentForm> {
   @override
   void initState() {
     super.initState();
+    _senderNameController.text = (widget.memberData['Name'] ?? '').toString().trim();
     _amountController.addListener(_updateDisplayedBalance);
     _amountFocus.addListener(() {
       if (_amountFocus.hasFocus && _amountController.text == '0') {
@@ -115,6 +120,7 @@ class _PaymentFormState extends State<PaymentForm> {
     _chequeNoController.dispose();
     _upiIdController.dispose();
     _otherBankController.dispose();
+    _senderNameController.dispose();
     _eventFocus.dispose();
     _amountFocus.dispose();
     _bankFocus.dispose();
@@ -123,6 +129,7 @@ class _PaymentFormState extends State<PaymentForm> {
     _refNoFocus.dispose();
     _chequeNoFocus.dispose();
     _receiverFocus.dispose();
+    _senderNameFocus.dispose();
     super.dispose();
   }
 
@@ -130,7 +137,7 @@ class _PaymentFormState extends State<PaymentForm> {
     try {
       FilePickerResult? result = await FilePicker.pickFiles(
         type: FileType.custom,
-        allowedExtensions: ['pdf', 'jpg', 'jpeg'],
+        allowedExtensions: ['pdf', 'jpg', 'jpeg', 'png', 'webp'],
         allowMultiple: false,
         withData: true,
       );
@@ -138,12 +145,12 @@ class _PaymentFormState extends State<PaymentForm> {
       if (result != null) {
         final file = result.files.first;
         final ext = (file.extension ?? (file.name.contains('.') ? file.name.split('.').last : '')).toLowerCase().trim();
-        if (!['pdf', 'jpg', 'jpeg'].contains(ext)) {
+        if (!['pdf', 'jpg', 'jpeg', 'png', 'webp'].contains(ext)) {
           if (mounted) {
             showStatusDialog(
               context,
               title: 'Invalid File Format',
-              message: 'Unsupported file format "${file.name}". Only PDF and JPG files are allowed.',
+              message: 'Unsupported file format "${file.name}". Only PDF, JPG, JPEG, PNG, and WEBP files are allowed.',
               type: DialogType.error,
             );
           }
@@ -337,6 +344,8 @@ class _PaymentFormState extends State<PaymentForm> {
         firstErrorNode = _upiIdFocus;
       } else if (_paymentMethod == 'Bank' && (_refNoController.text.trim().isEmpty || !RegExp(r'^[a-zA-Z0-9_\-]+$').hasMatch(_refNoController.text.trim()))) {
         firstErrorNode = _refNoFocus;
+      } else if (_paymentMethod == 'Bank' && _senderNameController.text.trim().length < 2) {
+        firstErrorNode = _senderNameFocus;
       } else if (_paymentMethod == 'Cheque' && _chequeNoController.text.trim().isEmpty) {
         firstErrorNode = _chequeNoFocus;
       } else if (_receiverController.text.trim().isEmpty || !RegExp(r"^[\p{L}\s.'-]+$", unicode: true).hasMatch(_receiverController.text.trim())) {
@@ -373,9 +382,11 @@ class _PaymentFormState extends State<PaymentForm> {
       return;
     }
 
-    if ((_paymentMethod == 'UPI' || _paymentMethod == 'Cheque') && _receiptImage == null) {
-      final label = _paymentMethod == 'Cheque' ? 'valid cheque image' : 'payment receipt';
-      showStatusDialog(context, title: 'Image Required', message: 'Please upload a $label for $_paymentMethod transactions.', type: DialogType.warning);
+    if ((_paymentMethod == 'Bank' || _paymentMethod == 'UPI' || _paymentMethod == 'Cheque') && _receiptImage == null) {
+      final label = _paymentMethod == 'Cheque'
+          ? 'valid cheque image'
+          : (_paymentMethod == 'Bank' ? 'payment receipt or deposit slip' : 'payment receipt');
+      showStatusDialog(context, title: 'Receipt Required', message: 'Please upload a $label for $_paymentMethod transactions.', type: DialogType.warning);
       setState(() => _isLoading = false);
       return;
     }
@@ -401,7 +412,14 @@ class _PaymentFormState extends State<PaymentForm> {
       if (_paymentMethod == 'Bank' || _paymentMethod == 'Cheque') {
           request.fields['bank_name'] = _selectedBank == 'Other Bank' ? _otherBankController.text : _selectedBank!;
       }
-      if (_paymentMethod == 'Bank') request.fields['transaction_id'] = _refNoController.text;
+      if (_paymentMethod == 'Bank') {
+        final transferDateStr = DateFormat('yyyy-MM-dd').format(_bankTransferDate);
+        request.fields['transaction_id'] = _refNoController.text.trim();
+        request.fields['transfer_type'] = _bankTransferType ?? '';
+        request.fields['transfer_date'] = transferDateStr;
+        request.fields['sender_name'] = _senderNameController.text.trim();
+        request.fields['payment_date'] = transferDateStr;
+      }
       if (_paymentMethod == 'Cheque') request.fields['check_no'] = _chequeNoController.text;
       if (_paymentMethod == 'UPI') request.fields['upi_id'] = _upiIdController.text;
 
@@ -899,7 +917,7 @@ class _PaymentFormState extends State<PaymentForm> {
             ),
           ],
           const SizedBox(height: 16),
-          const Text('Pay Amount *', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: const Color(0xFF64748B))),
+          _buildFieldLabel('Pay Amount *'),
           const SizedBox(height: 6),
           TextFormField(
             controller: _amountController,
@@ -1088,10 +1106,30 @@ class _PaymentFormState extends State<PaymentForm> {
           if (_paymentMethod != null && _paymentMethod != 'Cash') ...[
             const SizedBox(height: 24),
             if (_paymentMethod == 'Bank' || _paymentMethod == 'Cheque') ...[
+              if (_paymentMethod == 'Bank') ...[
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    _buildFieldLabel('Transfer Type *'),
+                    const SizedBox(height: 6),
+                    CustomDropdownSearch(
+                      label: '',
+                      hint: 'Select transfer type (NEFT / RTGS / IMPS)',
+                      dropdownItems: const ['NEFT', 'RTGS', 'IMPS'],
+                      value: _bankTransferType,
+                      height: 45,
+                      showSearch: false,
+                      validator: (v) => (v == null || v.isEmpty) ? 'Please select transfer type' : null,
+                      onChanged: (val) => setState(() => _bankTransferType = val),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 16),
+              ],
               Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Text('Choose Bank *', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: const Color(0xFF64748B))),
+                  _buildFieldLabel('Choose Bank *'),
                   const SizedBox(height: 6),
                   InkWell(
                     onTap: _showBankSearchDialog,
@@ -1212,45 +1250,59 @@ class _PaymentFormState extends State<PaymentForm> {
               ),
             ],
 
-            if (_paymentMethod == 'Bank' || _paymentMethod == 'Cheque')
+            if (_paymentMethod == 'Bank') ...[
+              _textField(
+                'Transaction ID / UTR Number *',
+                _refNoController,
+                focusNode: _refNoFocus,
+                maxLength: 30,
+                hintText: 'Enter Transaction ID / UTR Number',
+                inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[a-zA-Z0-9_\-]'))],
+                validator: (v) {
+                  if (v == null || v.trim().isEmpty) return 'Transaction ID / UTR Number is required';
+                  if (v.trim().length < 3) return 'Must be at least 3 characters';
+                  if (v.trim().length > 30) return 'Maximum 30 characters allowed';
+                  if (!RegExp(r'^[a-zA-Z0-9_\-]+$').hasMatch(v.trim())) {
+                    return 'Cannot contain invalid special characters';
+                  }
+                  return null;
+                },
+              ),
+              const SizedBox(height: 16),
+              if (isMobile) ...[
+                _buildBankTransferDateField(),
+                const SizedBox(height: 16),
+                _buildSenderNameField(),
+              ] else
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(child: _buildBankTransferDateField()),
+                    const SizedBox(width: 16),
+                    Expanded(child: _buildSenderNameField()),
+                  ],
+                ),
+            ],
+
+            if (_paymentMethod == 'Cheque')
               Row(
                 children: [
-                  if (_paymentMethod == 'Bank')
-                    Expanded(
-                      child: _textField(
-                        'Reference ID *',
-                        _refNoController,
-                        focusNode: _refNoFocus,
-                        maxLength: 30,
-                        inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[a-zA-Z0-9_\-]'))],
-                        validator: (v) {
-                          if (v == null || v.trim().isEmpty) return 'Reference ID is required';
-                          if (v.trim().length < 3) return 'Must be at least 3 characters';
-                          if (v.trim().length > 30) return 'Maximum 30 characters allowed';
-                          if (!RegExp(r'^[a-zA-Z0-9_\-]+$').hasMatch(v.trim())) {
-                            return 'Reference ID cannot contain invalid special characters';
-                          }
-                          return null;
-                        },
-                      ),
+                  Expanded(
+                    child: _textField(
+                      'Cheque Number *',
+                      _chequeNoController,
+                      focusNode: _chequeNoFocus,
+                      maxLength: 30,
+                      keyboardType: TextInputType.number,
+                      inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                      validator: (v) {
+                        if (v == null || v.trim().isEmpty) return 'Required';
+                        if (v.length > 30) return 'Maximum 30 characters allowed';
+                        if (!RegExp(r'^[0-9]+$').hasMatch(v)) return 'Must contain only digits';
+                        return null;
+                      },
                     ),
-                  if (_paymentMethod == 'Cheque')
-                    Expanded(
-                      child: _textField(
-                        'Cheque Number *',
-                        _chequeNoController,
-                        focusNode: _chequeNoFocus,
-                        maxLength: 30,
-                        keyboardType: TextInputType.number,
-                        inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                        validator: (v) {
-                          if (v == null || v.trim().isEmpty) return 'Required';
-                          if (v.length > 30) return 'Maximum 30 characters allowed';
-                          if (!RegExp(r'^[0-9]+$').hasMatch(v)) return 'Must contain only digits';
-                          return null;
-                        },
-                      ),
-                    ),
+                  ),
                 ],
               ),
           ],
@@ -1263,21 +1315,21 @@ class _PaymentFormState extends State<PaymentForm> {
 
   Widget _buildImagePicker() {
     String titleText = 'Upload Receipt ';
-    String subtitleText = 'Tap to upload receipt (JPG/PNG)';
+    String subtitleText = 'Tap to upload receipt (PDF, JPG, JPEG, PNG, WEBP)';
     bool isRequired = true;
 
     if (_paymentMethod == 'Cheque') {
       titleText = 'Upload Cheque Image ';
-      subtitleText = 'Tap to upload valid cheque image (PDF/JPG)';
+      subtitleText = 'Tap to upload valid cheque image (PDF, JPG, JPEG, PNG, WEBP)';
       isRequired = true;
     } else if (_paymentMethod == 'UPI') {
       titleText = 'Upload UPI Payment Receipt ';
-      subtitleText = 'Tap to upload payment receipt (PDF/JPG)';
+      subtitleText = 'Tap to upload payment receipt (PDF, JPG, JPEG, PNG, WEBP)';
       isRequired = true;
     } else if (_paymentMethod == 'Bank') {
       titleText = 'Upload Payment Receipt / Deposit Slip ';
-      subtitleText = 'Tap to upload payment receipt or deposit slip (PDF/JPG)';
-      isRequired = false;
+      subtitleText = 'Tap to upload payment receipt or deposit slip (PDF, JPG, JPEG, PNG, WEBP)';
+      isRequired = true;
     }
 
     return Column(
@@ -1316,8 +1368,8 @@ class _PaymentFormState extends State<PaymentForm> {
               children: [
                 if (_receiptImage!.name.toLowerCase().endsWith('.pdf'))
                   const Icon(Icons.picture_as_pdf, color: Colors.red, size: 32)
-                else if (kIsWeb && _receiptImage!.bytes != null)
-                  ClipRRect(borderRadius: BorderRadius.circular(4), child: Image.memory(_receiptImage!.bytes!, width: 40, height: 40, fit: BoxFit.cover))
+                else if (_receiptImage!.bytes != null)
+                  ClipRRect(borderRadius: BorderRadius.circular(4), child: Image.memory(_receiptImage!.bytes!, width: 40, height: 40, fit: BoxFit.cover, errorBuilder: (c,e,s) => const Icon(Icons.image, color: Color(0xFF5D1712))))
                 else if (kIsWeb)
                   ClipRRect(borderRadius: BorderRadius.circular(4), child: Image.network(_receiptImage!.path ?? '', width: 40, height: 40, fit: BoxFit.cover, errorBuilder: (c,e,s) => const Icon(Icons.image, color: Color(0xFF5D1712))))
                 else
@@ -1412,11 +1464,23 @@ class _PaymentFormState extends State<PaymentForm> {
             children: [
               InteractiveViewer(
                 child: Center(
-                  child: (kIsWeb && _receiptImage!.bytes != null)
-                      ? Image.memory(_receiptImage!.bytes!, fit: BoxFit.contain)
+                  child: (_receiptImage!.bytes != null)
+                      ? Image.memory(
+                          _receiptImage!.bytes!,
+                          fit: BoxFit.contain,
+                          errorBuilder: (c, e, s) => const Icon(Icons.broken_image, size: 48, color: Colors.grey),
+                        )
                       : (kIsWeb
-                          ? Image.network(_receiptImage!.path ?? '', fit: BoxFit.contain)
-                          : Image.file(File(_receiptImage!.path!), fit: BoxFit.contain)),
+                          ? Image.network(
+                              _receiptImage!.path ?? '',
+                              fit: BoxFit.contain,
+                              errorBuilder: (c, e, s) => const Icon(Icons.broken_image, size: 48, color: Colors.grey),
+                            )
+                          : Image.file(
+                              File(_receiptImage!.path!),
+                              fit: BoxFit.contain,
+                              errorBuilder: (c, e, s) => const Icon(Icons.broken_image, size: 48, color: Colors.grey),
+                            )),
                 ),
               ),
               Padding(
@@ -1438,6 +1502,11 @@ class _PaymentFormState extends State<PaymentForm> {
     if (_paymentMethod != method) {
       setState(() {
         _paymentMethod = method;
+        _bankTransferType = null;
+        _bankTransferDate = DateTime.now();
+        if (_senderNameController.text.trim().isEmpty) {
+          _senderNameController.text = (widget.memberData['Name'] ?? '').toString().trim();
+        }
         _refNoController.clear();
         _chequeNoController.clear();
         _upiIdController.clear();
@@ -1446,6 +1515,65 @@ class _PaymentFormState extends State<PaymentForm> {
         _receiptImage = null;
       });
     }
+  }
+
+  Widget _buildBankTransferDateField() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _buildFieldLabel('Transfer Date *'),
+        const SizedBox(height: 6),
+        InkWell(
+          onTap: () async {
+            final picked = await showDatePicker(
+              context: context,
+              initialDate: _bankTransferDate,
+              firstDate: DateTime(2020),
+              lastDate: DateTime.now(),
+            );
+            if (picked != null && mounted) {
+              setState(() => _bankTransferDate = picked);
+            }
+          },
+          borderRadius: BorderRadius.circular(8),
+          child: Container(
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(8),
+              border: Border.all(color: Colors.grey.shade500),
+            ),
+            child: Row(
+              children: [
+                const Icon(Icons.calendar_today_outlined, size: 16, color: Color(0xFF5D1712)),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    DateFormat('dd MMM yyyy').format(_bankTransferDate),
+                    style: const TextStyle(fontSize: 13, color: Color(0xFF1E293B), fontWeight: FontWeight.w500),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildSenderNameField() {
+    return _textField(
+      'Sender Name *',
+      _senderNameController,
+      focusNode: _senderNameFocus,
+      maxLength: 100,
+      hintText: 'Enter account holder / sender name',
+      validator: (v) {
+        if (v == null || v.trim().isEmpty) return 'Sender name is required';
+        if (v.trim().length < 2) return 'Minimum 2 characters required';
+        return null;
+      },
+    );
   }
 
   Widget _methodRadio(String value, IconData icon, {bool expand = false}) {
@@ -1496,11 +1624,31 @@ class _PaymentFormState extends State<PaymentForm> {
     );
   }
 
-  Widget _textField(String label, TextEditingController controller, {FocusNode? focusNode, int? maxLength, String? Function(String?)? validator, List<TextInputFormatter>? inputFormatters, TextInputType? keyboardType}) {
+  Widget _buildFieldLabel(String label) {
+    final hasStar = label.contains('*');
+    final baseLabel = label.replaceAll('*', '').trim();
+    if (!hasStar) {
+      return Text(
+        baseLabel,
+        style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Color(0xFF64748B)),
+      );
+    }
+    return Text.rich(
+      TextSpan(
+        text: '$baseLabel ',
+        style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Color(0xFF64748B)),
+        children: const [
+          TextSpan(text: '*', style: TextStyle(color: Colors.red)),
+        ],
+      ),
+    );
+  }
+
+  Widget _textField(String label, TextEditingController controller, {FocusNode? focusNode, int? maxLength, String? hintText, String? Function(String?)? validator, List<TextInputFormatter>? inputFormatters, TextInputType? keyboardType}) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(label, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Color(0xFF64748B))),
+        _buildFieldLabel(label),
         const SizedBox(height: 6),
         TextFormField(
           controller: controller,
@@ -1510,6 +1658,8 @@ class _PaymentFormState extends State<PaymentForm> {
           inputFormatters: inputFormatters,
           decoration: InputDecoration(
             counterText: '',
+            hintText: hintText,
+            hintStyle: hintText != null ? const TextStyle(fontSize: 13) : null,
             contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
             border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
             isDense: true,
@@ -1530,18 +1680,16 @@ class _PaymentFormState extends State<PaymentForm> {
     Widget receiverTypeDropdown = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const Text('Receiver Type *', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Color(0xFF64748B))),
+        _buildFieldLabel('Receiver Type *'),
         const SizedBox(height: 6),
-        DropdownButtonFormField<String>(
+        CustomDropdownSearch(
+          label: '',
+          hint: 'Select receiver type',
+          dropdownItems: receiverTypes,
           value: _receiverType,
-          isExpanded: true,
-          items: receiverTypes.map((type) => DropdownMenuItem(value: type, child: Text(type, style: const TextStyle(fontSize: 13)))).toList(),
+          height: 45,
+          showSearch: false,
           onChanged: _onReceiverTypeChanged,
-          decoration: InputDecoration(
-            contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
-            border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
-            isDense: true,
-          ),
         ),
       ],
     );
@@ -1557,7 +1705,7 @@ class _PaymentFormState extends State<PaymentForm> {
       receiverDetailField = Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text('Select Coordinator *', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Color(0xFF64748B))),
+          _buildFieldLabel('Select Coordinator *'),
           const SizedBox(height: 6),
           _isLoadingCoordinators
               ? const SizedBox(height: 45, child: Center(child: CircularProgressIndicator(strokeWidth: 2)))
@@ -1587,7 +1735,7 @@ class _PaymentFormState extends State<PaymentForm> {
       receiverDetailField = Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text('Select Manager *', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Color(0xFF64748B))),
+          _buildFieldLabel('Select Manager *'),
           const SizedBox(height: 6),
           _isLoadingCoordinators
               ? const SizedBox(height: 45, child: Center(child: CircularProgressIndicator(strokeWidth: 2)))
@@ -1612,7 +1760,7 @@ class _PaymentFormState extends State<PaymentForm> {
       receiverDetailField = Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text('Person Received the Money *', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Color(0xFF64748B))),
+          _buildFieldLabel('Person Received the Money *'),
           const SizedBox(height: 6),
           TextFormField(
             controller: _receiverController,

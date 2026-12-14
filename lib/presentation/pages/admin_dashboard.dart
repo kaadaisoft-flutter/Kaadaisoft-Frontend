@@ -208,159 +208,370 @@ class _AdminDashboardState extends State<AdminDashboard> with SingleTickerProvid
       );
     }
 
-    // List of allowed menu titles for current user role
-    final allowedTitles = _menuItems.map((item) => item['title'].toString()).toList();
+    // Exact-only logout shortcut
+    if (const {'logout', 'log out', 'sign out', 'signout', 'வெளியேறு', 'லாக்அவுட்'}.contains(cleanQuery)) {
+      _handleLogout();
+      return;
+    }
 
-    // Map of keywords / aliases / Tamil terms to primary module titles
+    if (_showMobileSearchBar) {
+      setState(() => _showMobileSearchBar = false);
+    }
+    FocusManager.instance.primaryFocus?.unfocus();
+
+    // Compute clean module shortcuts (exact match or 3+ char prefix/exact-alias match)
     final Map<String, List<String>> moduleAliases = {
-      'Dashboard': [
-        'dashboard', 'home', 'stats', 'overview', 'summary',
-        'டாஷ்போர்டு', 'முகப்பு', 'டாஷ்போர்ட்'
-      ],
-      'ID Card Benefits': [
-        'id card benefits', 'id card', 'benefits', 'card', 'membership card', 'id',
-        'அடையாள அட்டை நன்மைகள்', 'அடையாள அட்டை', 'நன்மைகள்'
-      ],
-      'My Details': [
-        'my details', 'details', 'profile', 'account', 'personal', 'my info',
-        'update details', 'add family member', 'family member', 'event participation',
-        'எனது விவரங்கள்', 'விவரங்கள்', 'சுயவிவரம்', 'குடும்ப உறுப்பினர்'
-      ],
-      'Coordinators': [
-        'coordinators', 'coordinator', 'village committee', 'committee',
-        'village committee coordinators', 'village', 'coordinators list', 'assign coordinator',
-        'ஒருங்கிணைப்பாளர்கள்', 'கிராமக் குழு', 'ஒருங்கிணைப்பாளர்'
-      ],
-      'Members': [
-        'members', 'member', 'members list', 'add member', 'bulk upload',
-        'family head', 'family membership id', 'view member', 'user', 'users',
-        'உறுப்பினர்கள்', 'உறுப்பினர்', 'குடும்ப தலைவர்'
-      ],
-      'Events': [
-        'events', 'event', 'events list', 'add event', 'event year', 'event participation', 'festival',
-        'நிகழ்வுகள்', 'நிகழ்வு', 'விழாக்கள்'
-      ],
-      'Payments': [
-        'payments', 'payment', 'paid', 'unpaid', 'receipt', 'bulk payment',
-        'transaction', 'payment summary', 'tax', 'balance', 'pay', 'receipts',
-        'பணம் செலுத்துதல்', 'கட்டணம்', 'ரசீது', 'செலுத்தப்பட்ட', 'செலுத்தப்படாத'
-      ],
-      'Reports': [
-        'reports', 'report', 'export', 'excel', 'pdf', 'payment reports', 'member reports', 'analytics',
-        'அறிக்கைகள்', 'அறிக்கை'
-      ],
-      'Update Requests': [
-        'update requests', 'profile update requests', 'member update requests',
-        'update request', 'pending updates', 'edit request', 'request',
-        'புதுப்பிப்பு கோரிக்கைகள்', 'புதுப்பிப்பு கோரிக்கை'
-      ],
-      'Payment Requests': [
-        'payment requests', 'pending payment requests', 'bulk payment upload', 'payment request',
-        'கட்டண கோரிக்கைகள்', 'கட்டண கோரிக்கை'
-      ],
-      'Received Applications': [
-        'received applications', 'applications', 'new applications', 'pending applications',
-        'பெறப்பட்ட விண்ணப்பங்கள்', 'விண்ணப்பங்கள்'
-      ],
-      'Doctors': [
-        'doctors', 'doctor', 'medical', 'physician', 'hospital', 'clinic', 'mbbs', 'dr',
-        'மருத்துவர்கள்', 'மருத்துவர்', 'மருத்துவம்', 'டாக்டர்',
-        'உயிர் காக்கும் கரங்கள்', 'uyir kaakkum karangal', 'lifesaving hands'
-      ],
-      'Lawyers': [
-        'lawyers', 'lawyer', 'advocates', 'advocate', 'legal', 'law', 'court', 'bar', 'llb', 'adv',
-        'வழக்கறிஞர்கள்', 'வழக்கறிஞர்', 'சட்டம்', 'வழக்குரைஞர்',
-        'நீதியின் குரல்', 'nethiyin kural', 'voice of justice'
-      ],
-      'Attendance': [
-        'attendance', 'attendance scanner', 'scan attendance', 'roll call', 'present',
-        'வருகைப் பதிவு', 'வருகை', 'வருகை பதிவு'
-      ],
-      'Logout': [
-        'logout', 'log out', 'sign out', 'signout', 'exit',
-        'வெளியேறு', 'லாக்அவுட்'
-      ],
+      'Dashboard': ['dashboard', 'home', 'stats', 'overview', 'summary', 'டாஷ்போர்டு', 'முகப்பு', 'டாஷ்போர்ட்'],
+      'ID Card Benefits': ['id card benefits', 'id card', 'benefits', 'membership card', 'அடையாள அட்டை நன்மைகள்', 'அடையாள அட்டை', 'நன்மைகள்'],
+      'My Details': ['my details', 'details', 'profile', 'my info', 'family member', 'எனது விவரங்கள்', 'விவரங்கள்', 'சுயவிவரம்', 'குடும்ப உறுப்பினர்'],
+      'Coordinators': ['coordinators', 'coordinator', 'village committee', 'ஒருங்கிணைப்பாளர்கள்', 'கிராமக் குழு', 'ஒருங்கிணைப்பாளர்'],
+      'Members': ['members', 'member', 'members list', 'family head', 'உறுப்பினர்கள்', 'உறுப்பினர்', 'குடும்ப தலைவர்'],
+      'Events': ['events', 'event', 'events list', 'festival', 'நிகழ்வுகள்', 'நிகழ்வு', 'விழாக்கள்'],
+      'Payments': ['payments', 'payment', 'receipt', 'receipts', 'transaction', 'பணம் செலுத்துதல்', 'கட்டணம்', 'ரசீது'],
+      'Reports': ['reports', 'report', 'analytics', 'அறிக்கைகள்', 'அறிக்கை'],
+      'Update Requests': ['update requests', 'update request', 'புதுப்பிப்பு கோரிக்கைகள்', 'புதுப்பிப்பு கோரிக்கை'],
+      'Payment Requests': ['payment requests', 'payment request', 'கட்டண கோரிக்கைகள்', 'கட்டண கோரிக்கை'],
+      'Received Applications': ['received applications', 'applications', 'பெறப்பட்ட விண்ணப்பங்கள்', 'விண்ணப்பங்கள்'],
+      'Doctors': ['doctors', 'doctor', 'medical', 'physician', 'hospital', 'மருத்துவர்கள்', 'மருத்துவர்', 'மருத்துவம்', 'டாக்டர்'],
+      'Lawyers': ['lawyers', 'lawyer', 'advocates', 'advocate', 'legal', 'court', 'வழக்கறிஞர்கள்', 'வழக்கறிஞர்', 'சட்டம்', 'வழக்குரைஞர்'],
+      'Attendance': ['attendance', 'attendance scanner', 'வருகைப் பதிவு', 'வருகை'],
     };
 
-    String? matchedTitle;
-
-    // 1. Check exact match against English titles & localized titles
-    for (var item in _menuItems) {
-      final englishTitle = item['title'].toString().toLowerCase();
-      final localizedTitle = _getTranslatedSidebarLabel(context, item['title'].toString()).toLowerCase();
-      if (englishTitle == cleanQuery || localizedTitle == cleanQuery) {
-        matchedTitle = item['title'].toString();
-        break;
-      }
-    }
-
-    // 2. Check alias list for exact or substring match
-    if (matchedTitle == null) {
-      for (var entry in moduleAliases.entries) {
-        final targetTitle = entry.key;
-        if (!allowedTitles.contains(targetTitle)) continue;
-
-        for (var alias in entry.value) {
-          if (alias == cleanQuery || alias.startsWith(cleanQuery) || cleanQuery.startsWith(alias) || alias.contains(cleanQuery)) {
-            matchedTitle = targetTitle;
-            break;
-          }
-        }
-        if (matchedTitle != null) break;
-      }
-    }
-
-    // 3. Check starts-with / contains match against English & localized menu titles
-    if (matchedTitle == null) {
-      for (var item in _menuItems) {
-        final englishTitle = item['title'].toString().toLowerCase();
-        final localizedTitle = _getTranslatedSidebarLabel(context, item['title'].toString()).toLowerCase();
-        if (englishTitle.startsWith(cleanQuery) || localizedTitle.startsWith(cleanQuery) ||
-            englishTitle.contains(cleanQuery) || localizedTitle.contains(cleanQuery)) {
-          matchedTitle = item['title'].toString();
-          break;
-        }
-      }
-    }
-
-    // Execute Navigation or Action
-    if (matchedTitle != null) {
-      if (matchedTitle == 'Logout') {
-        _handleLogout();
-      } else {
-        _navigateTo(matchedTitle);
-      }
-    } else {
-      if (cleanQuery.contains('notif') || cleanQuery.contains('alert') || cleanQuery.contains('அறிவிப்பு')) {
-        if (widget.userRole == 3) {
-          _showMemberNotificationsDialog();
-          return;
-        }
-      }
-
-      // If user typed a search query that isn't a module name:
-      // If already on a searchable page, route query directly to the active page's search!
-      const searchablePages = {
-        'Dashboard',
-        'Members',
-        'Doctors',
-        'Lawyers',
-        'Doctors & Lawyers',
-        'Coordinators',
-        'Events',
-        'Payments',
-        'Reports',
-        'Update Requests',
-      };
-      if (searchablePages.contains(_activeItem)) {
-        setState(() {
-          _submittedGlobalSearchQuery = trimmedQuery;
+    final List<Map<String, String>> matchedModules = [];
+    final Set<String> seenModules = {};
+    for (final item in _menuItems) {
+      final title = item['title'].toString();
+      if (title == 'Logout') continue;
+      final enLower = title.toLowerCase();
+      final taLower = _getTranslatedSidebarLabel(context, title).toLowerCase();
+      final aliases = moduleAliases[title] ?? const [];
+      final bool isMatch = enLower == cleanQuery ||
+          taLower == cleanQuery ||
+          aliases.contains(cleanQuery) ||
+          (cleanQuery.length >= 3 &&
+              (enLower.startsWith(cleanQuery) || taLower.startsWith(cleanQuery)));
+      if (isMatch && seenModules.add(title)) {
+        matchedModules.add({
+          'title': _getTranslatedSidebarLabel(context, title),
+          'subtitle': 'Open $title section',
+          'badge': 'Section',
+          'target_module': title,
         });
-        return;
       }
-
-      NotificationHelper.showError(context, 'No matching module found for "$query"');
     }
+
+    _showGlobalSearchResultsDialog(trimmedQuery, matchedModules);
+  }
+
+  Future<void> _showGlobalSearchResultsDialog(
+    String query,
+    List<Map<String, String>> matchedModules,
+  ) async {
+    final ScrollController searchScrollCtrl = ScrollController();
+    final Future<Map<String, dynamic>> searchFuture = () async {
+      final uri = Uri.parse(
+        '${ApiConfig.baseUrl}/api/global-search?q=${Uri.encodeComponent(query)}&user_id=${widget.userId}&role=${widget.userRole}',
+      );
+      final res = await http.get(uri).timeout(const Duration(seconds: 15));
+      if (res.statusCode == 200) {
+        return jsonDecode(res.body) as Map<String, dynamic>;
+      }
+      throw Exception('Failed to search (${res.statusCode})');
+    }();
+
+    await showDialog(
+      context: context,
+      builder: (dialogCtx) {
+        return AlertDialog(
+          backgroundColor: Colors.white,
+          surfaceTintColor: Colors.transparent,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+          titlePadding: const EdgeInsets.fromLTRB(20, 18, 12, 10),
+          contentPadding: const EdgeInsets.fromLTRB(20, 0, 10, 14),
+          title: Row(
+            children: [
+              const Icon(Icons.search_rounded, color: Color(0xFF5D1712)),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'Global Search Results',
+                      style: TextStyle(color: Color(0xFF5D1712), fontWeight: FontWeight.bold, fontSize: 17),
+                    ),
+                    Text(
+                      'Keyword: "$query"',
+                      style: const TextStyle(fontSize: 12, color: Colors.black54, fontWeight: FontWeight.normal),
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ],
+                ),
+              ),
+              IconButton(
+                icon: const Icon(Icons.close, size: 20),
+                onPressed: () => Navigator.pop(dialogCtx),
+              ),
+            ],
+          ),
+          content: SizedBox(
+            width: 520,
+            child: ConstrainedBox(
+              constraints: BoxConstraints(
+                maxHeight: MediaQuery.of(context).size.height * 0.65,
+              ),
+              child: FutureBuilder<Map<String, dynamic>>(
+                future: searchFuture,
+                builder: (context, snapshot) {
+                  if (snapshot.connectionState == ConnectionState.waiting) {
+                    return const Padding(
+                      padding: EdgeInsets.symmetric(vertical: 40),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          CircularProgressIndicator(color: Color(0xFF5D1712)),
+                          SizedBox(height: 12),
+                          Text('Searching across Member Details, Events, Payments, Doctors & Lawyers...',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(fontSize: 12.5, color: Colors.black54)),
+                        ],
+                      ),
+                    );
+                  }
+                  if (snapshot.hasError) {
+                    return Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 32, horizontal: 12),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Icon(Icons.error_outline, size: 40, color: Colors.red),
+                          const SizedBox(height: 10),
+                          const Text('Unable to fetch search results.', style: TextStyle(fontWeight: FontWeight.bold)),
+                          const SizedBox(height: 4),
+                          Text('${snapshot.error}', textAlign: TextAlign.center, style: const TextStyle(fontSize: 12, color: Colors.black54)),
+                        ],
+                      ),
+                    );
+                  }
+
+                  final data = snapshot.data ?? {};
+                  final cats = (data['categories'] as Map<String, dynamic>?) ?? {};
+                  final List<dynamic> members = (cats['members'] as List<dynamic>?) ?? [];
+                  final List<dynamic> events = (cats['events'] as List<dynamic>?) ?? [];
+                  final List<dynamic> payments = (cats['payments'] as List<dynamic>?) ?? [];
+                  final List<dynamic> doctors = (cats['doctors'] as List<dynamic>?) ?? [];
+                  final List<dynamic> lawyers = (cats['lawyers'] as List<dynamic>?) ?? [];
+
+                  final totalRecords = members.length + events.length + payments.length + doctors.length + lawyers.length;
+                  if (totalRecords == 0 && matchedModules.isEmpty) {
+                    return Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 36, horizontal: 16),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(Icons.search_off_rounded, size: 48, color: Colors.grey.shade400),
+                          const SizedBox(height: 12),
+                          const Text(
+                            'No Results Found',
+                            style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Color(0xFF2D1B18)),
+                          ),
+                          const SizedBox(height: 6),
+                          Text(
+                            'No matching records found for "$query" across Member Details, Events, Payments, Doctors, or Lawyers.',
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(fontSize: 12.5, color: Colors.black54),
+                          ),
+                          const SizedBox(height: 6),
+                          const Text(
+                            'Please check your spelling or try a different keyword.',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(fontSize: 11.5, color: Colors.black45),
+                          ),
+                        ],
+                      ),
+                    );
+                  }
+
+                  Widget buildCategorySection({
+                    required String label,
+                    required IconData icon,
+                    required Color color,
+                    required List<dynamic> items,
+                  }) {
+                    if (items.isEmpty) return const SizedBox.shrink();
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Padding(
+                          padding: const EdgeInsets.only(top: 10, bottom: 6),
+                          child: Row(
+                            children: [
+                              Icon(icon, size: 16, color: color),
+                              const SizedBox(width: 6),
+                              Text(
+                                '$label (${items.length})',
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.bold,
+                                  color: color,
+                                  letterSpacing: 0.2,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        ...items.map((raw) {
+                          final item = Map<String, dynamic>.from(raw as Map);
+                          final title = (item['title'] ?? '').toString();
+                          final subtitle = (item['subtitle'] ?? '').toString();
+                          final badge = (item['badge'] ?? label).toString();
+                          final targetModule = (item['target_module'] ?? '').toString();
+                          return InkWell(
+                            borderRadius: BorderRadius.circular(8),
+                            onTap: targetModule.isEmpty
+                                ? null
+                                : () {
+                                    Navigator.pop(dialogCtx);
+                                    _navigateTo(targetModule);
+                                  },
+                            child: Container(
+                              margin: const EdgeInsets.only(bottom: 6),
+                              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                              decoration: BoxDecoration(
+                                color: color.withOpacity(0.04),
+                                borderRadius: BorderRadius.circular(8),
+                                border: Border.all(color: color.withOpacity(0.2)),
+                              ),
+                              child: Row(
+                                children: [
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      children: [
+                                        Row(
+                                          children: [
+                                            Expanded(
+                                              child: Text(
+                                                title,
+                                                style: const TextStyle(
+                                                  fontSize: 13.5,
+                                                  fontWeight: FontWeight.w700,
+                                                  color: Color(0xFF1E293B),
+                                                ),
+                                                overflow: TextOverflow.ellipsis,
+                                              ),
+                                            ),
+                                            const SizedBox(width: 8),
+                                            Container(
+                                              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                                              decoration: BoxDecoration(
+                                                color: color.withOpacity(0.12),
+                                                borderRadius: BorderRadius.circular(10),
+                                              ),
+                                              child: Text(
+                                                badge,
+                                                style: TextStyle(
+                                                  fontSize: 10,
+                                                  fontWeight: FontWeight.bold,
+                                                  color: color,
+                                                ),
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                        if (subtitle.isNotEmpty) ...[
+                                          const SizedBox(height: 3),
+                                          Text(
+                                            subtitle,
+                                            style: const TextStyle(fontSize: 11.5, color: Colors.black54),
+                                            maxLines: 2,
+                                            overflow: TextOverflow.ellipsis,
+                                          ),
+                                        ],
+                                      ],
+                                    ),
+                                  ),
+                                  const SizedBox(width: 6),
+                                  Icon(Icons.chevron_right_rounded, size: 18, color: color),
+                                ],
+                              ),
+                            ),
+                          );
+                        }),
+                      ],
+                    );
+                  }
+
+                  return ScrollConfiguration(
+                    behavior: ScrollConfiguration.of(context).copyWith(scrollbars: false),
+                    child: RawScrollbar(
+                      controller: searchScrollCtrl,
+                      thumbVisibility: true,
+                      trackVisibility: true,
+                      thickness: 4,
+                      radius: const Radius.circular(8),
+                      trackRadius: const Radius.circular(8),
+                      thumbColor: const Color(0xFF5D1712).withOpacity(0.45),
+                      trackColor: const Color(0xFF5D1712).withOpacity(0.08),
+                      crossAxisMargin: 2,
+                      child: ListView(
+                        controller: searchScrollCtrl,
+                        shrinkWrap: true,
+                        padding: const EdgeInsets.only(right: 12, top: 2, bottom: 4),
+                        children: [
+                          buildCategorySection(
+                            label: 'Member Details',
+                            icon: Icons.person_outline,
+                            color: const Color(0xFF5D1712),
+                            items: members,
+                          ),
+                          buildCategorySection(
+                            label: 'Events',
+                            icon: Icons.event_note_outlined,
+                            color: Colors.indigo,
+                            items: events,
+                          ),
+                          buildCategorySection(
+                            label: 'Payments',
+                            icon: Icons.receipt_long_outlined,
+                            color: Colors.green.shade700,
+                            items: payments,
+                          ),
+                          buildCategorySection(
+                            label: 'Doctors',
+                            icon: Icons.medical_services_outlined,
+                            color: Colors.teal.shade700,
+                            items: doctors,
+                          ),
+                          buildCategorySection(
+                            label: 'Lawyers',
+                            icon: Icons.gavel_outlined,
+                            color: Colors.brown.shade700,
+                            items: lawyers,
+                          ),
+                          buildCategorySection(
+                            label: 'Sections / Modules',
+                            icon: Icons.apps_rounded,
+                            color: const Color(0xFF475569),
+                            items: matchedModules,
+                          ),
+                        ],
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogCtx),
+              child: const Text('Close', style: TextStyle(color: Color(0xFF5D1712))),
+            ),
+          ],
+        );
+      },
+    ).whenComplete(() => searchScrollCtrl.dispose());
   }
 
   Future<bool> _handleBackNavigation() async {
@@ -2538,6 +2749,8 @@ class _AdminDashboardState extends State<AdminDashboard> with SingleTickerProvid
       await _fetchMemberNotifications();
       if (!mounted) return;
 
+      final ScrollController notifScrollController = ScrollController();
+
       await showDialog(
       context: context,
       builder: (context) {
@@ -2557,7 +2770,22 @@ class _AdminDashboardState extends State<AdminDashboard> with SingleTickerProvid
                   createdAt = DateFormat('dd MMM yyyy, hh:mm a').format(DateTime.parse(createdAtRaw.toString()).toLocal());
                 } catch (_) {}
               }
-              final bool isRejected = title.toString().toLowerCase().contains('reject');
+              final lowerTitle = title.toString().toLowerCase();
+              final bool isRejected = lowerTitle.contains('reject');
+              final bool isNegative = isRejected ||
+                  lowerTitle.contains('remov') ||
+                  lowerTitle.contains('revok') ||
+                  lowerTitle.contains('disabl');
+              final bool isPositive = !isNegative &&
+                  (lowerTitle.contains('approv') ||
+                      lowerTitle.contains('grant') ||
+                      lowerTitle.contains('enabl'));
+              final IconData cardIcon = isNegative
+                  ? (isRejected || lowerTitle.contains('disabl') ? Icons.cancel : Icons.remove_circle_outline)
+                  : (isPositive ? Icons.check_circle : Icons.notifications_active);
+              final Color cardIconColor = isNegative
+                  ? Colors.red
+                  : (isPositive ? Colors.green : const Color(0xFF5D1712));
 
               return InkWell(
                 borderRadius: BorderRadius.circular(8),
@@ -2588,8 +2816,8 @@ class _AdminDashboardState extends State<AdminDashboard> with SingleTickerProvid
                       title: Row(
                         children: [
                           Icon(
-                            isRejected ? Icons.cancel : Icons.notifications_active,
-                            color: isRejected ? Colors.red : const Color(0xFF5D1712),
+                            cardIcon,
+                            color: cardIconColor,
                             size: 22,
                           ),
                           const SizedBox(width: 8),
@@ -2597,7 +2825,7 @@ class _AdminDashboardState extends State<AdminDashboard> with SingleTickerProvid
                             child: Text(
                               title,
                               style: TextStyle(
-                                color: isRejected ? Colors.red.shade900 : const Color(0xFF2D1B18),
+                                color: isNegative ? Colors.red.shade900 : const Color(0xFF2D1B18),
                                 fontWeight: FontWeight.bold,
                                 fontSize: 16,
                               ),
@@ -2658,12 +2886,12 @@ class _AdminDashboardState extends State<AdminDashboard> with SingleTickerProvid
                   margin: const EdgeInsets.only(bottom: 8),
                   padding: const EdgeInsets.all(12),
                   decoration: BoxDecoration(
-                    color: isRejected
+                    color: isNegative
                         ? Colors.red.shade50
                         : (isUnread ? const Color(0xFFFFF8E1) : const Color(0xFFF8FAFC)),
                     borderRadius: BorderRadius.circular(8),
                     border: Border.all(
-                      color: isRejected
+                      color: isNegative
                           ? Colors.red.shade200
                           : (isUnread ? const Color(0xFF5D1712).withValues(alpha: 0.3) : Colors.black12),
                     ),
@@ -2685,8 +2913,8 @@ class _AdminDashboardState extends State<AdminDashboard> with SingleTickerProvid
                             const SizedBox(width: 6),
                           ],
                           Icon(
-                            isRejected ? Icons.cancel : Icons.check_circle,
-                            color: isRejected ? Colors.red : Colors.green,
+                            cardIcon,
+                            color: cardIconColor,
                             size: 18,
                           ),
                           const SizedBox(width: 8),
@@ -2696,7 +2924,7 @@ class _AdminDashboardState extends State<AdminDashboard> with SingleTickerProvid
                               style: TextStyle(
                                 fontWeight: isUnread ? FontWeight.bold : FontWeight.w600,
                                 fontSize: 14,
-                                color: isRejected ? Colors.red.shade900 : const Color(0xFF2D1B18),
+                                color: isNegative ? Colors.red.shade900 : const Color(0xFF2D1B18),
                               ),
                             ),
                           ),
@@ -2804,7 +3032,7 @@ class _AdminDashboardState extends State<AdminDashboard> with SingleTickerProvid
               surfaceTintColor: Colors.transparent,
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
               titlePadding: const EdgeInsets.fromLTRB(20, 20, 20, 10),
-              contentPadding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
+              contentPadding: const EdgeInsets.fromLTRB(20, 0, 10, 12),
               title: Row(
                 children: [
                   const Icon(Icons.notifications, color: Color(0xFF5D1712)),
@@ -2836,33 +3064,49 @@ class _AdminDashboardState extends State<AdminDashboard> with SingleTickerProvid
                         constraints: BoxConstraints(
                           maxHeight: MediaQuery.of(context).size.height * 0.6,
                         ),
-                        child: ListView(
-                          shrinkWrap: true,
-                          children: [
-                            buildSectionHeader('Unread', unreadNotifications.length, Colors.red),
-                            if (unreadNotifications.isEmpty)
-                              const Padding(
-                                padding: EdgeInsets.only(bottom: 12),
-                                child: Text(
-                                  'No unread notifications.',
-                                  style: TextStyle(fontSize: 12, color: Colors.black45),
-                                ),
-                              )
-                            else
-                              ...unreadNotifications.map((item) => buildNotificationItem(item, true)),
-                            const Divider(height: 16),
-                            buildSectionHeader('Read', readNotifications.length, Colors.green),
-                            if (readNotifications.isEmpty)
-                              const Padding(
-                                padding: EdgeInsets.only(bottom: 8),
-                                child: Text(
-                                  'No read notifications.',
-                                  style: TextStyle(fontSize: 12, color: Colors.black45),
-                                ),
-                              )
-                            else
-                              ...readNotifications.map((item) => buildNotificationItem(item, false)),
-                          ],
+                        child: ScrollConfiguration(
+                          behavior: ScrollConfiguration.of(context).copyWith(scrollbars: false),
+                          child: RawScrollbar(
+                            controller: notifScrollController,
+                            thumbVisibility: true,
+                            trackVisibility: true,
+                            thickness: 4,
+                            radius: const Radius.circular(8),
+                            trackRadius: const Radius.circular(8),
+                            thumbColor: const Color(0xFF5D1712).withOpacity(0.45),
+                            trackColor: const Color(0xFF5D1712).withOpacity(0.08),
+                            crossAxisMargin: 2,
+                            child: ListView(
+                              controller: notifScrollController,
+                              shrinkWrap: true,
+                              padding: const EdgeInsets.only(right: 12, top: 2, bottom: 4),
+                              children: [
+                                buildSectionHeader('Unread', unreadNotifications.length, Colors.red),
+                                if (unreadNotifications.isEmpty)
+                                  const Padding(
+                                    padding: EdgeInsets.only(bottom: 12),
+                                    child: Text(
+                                      'No unread notifications.',
+                                      style: TextStyle(fontSize: 12, color: Colors.black45),
+                                    ),
+                                  )
+                                else
+                                  ...unreadNotifications.map((item) => buildNotificationItem(item, true)),
+                                const Divider(height: 16),
+                                buildSectionHeader('Read', readNotifications.length, Colors.green),
+                                if (readNotifications.isEmpty)
+                                  const Padding(
+                                    padding: EdgeInsets.only(bottom: 8),
+                                    child: Text(
+                                      'No read notifications.',
+                                      style: TextStyle(fontSize: 12, color: Colors.black45),
+                                    ),
+                                  )
+                                else
+                                  ...readNotifications.map((item) => buildNotificationItem(item, false)),
+                              ],
+                            ),
+                          ),
                         ),
                       ),
               ),
@@ -2912,7 +3156,7 @@ class _AdminDashboardState extends State<AdminDashboard> with SingleTickerProvid
           },
         );
       },
-    );
+    ).whenComplete(() => notifScrollController.dispose());
     } finally {
       _isNotificationsDialogOpen = false;
     }

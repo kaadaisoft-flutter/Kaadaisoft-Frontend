@@ -136,9 +136,14 @@ class _PaymentRequestsContentState extends State<PaymentRequestsContent> {
                   style: TextStyle(fontSize: 13, color: Colors.black54),
                 ),
                 const SizedBox(height: 16),
-                const Text(
-                  'Reject Reason *',
-                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Color(0xFF64748B)),
+                const Text.rich(
+                  TextSpan(
+                    text: 'Reject Reason ',
+                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Color(0xFF64748B)),
+                    children: [
+                      TextSpan(text: '*', style: TextStyle(color: Colors.red)),
+                    ],
+                  ),
                 ),
                 const SizedBox(height: 6),
                 CustomDropdownSearch(
@@ -164,7 +169,14 @@ class _PaymentRequestsContentState extends State<PaymentRequestsContent> {
                     controller: reasonCtrl,
                     maxLines: 3,
                     decoration: InputDecoration(
-                      labelText: 'Custom Reject Reason *',
+                      label: const Text.rich(
+                        TextSpan(
+                          text: 'Custom Reject Reason ',
+                          children: [
+                            TextSpan(text: '*', style: TextStyle(color: Colors.red)),
+                          ],
+                        ),
+                      ),
                       hintText: 'Enter reason for rejection',
                       filled: true,
                       fillColor: const Color(0xFFF8FAFC),
@@ -545,7 +557,12 @@ class _PaymentRequestsContentState extends State<PaymentRequestsContent> {
           _buildDataCell('₹${req['TaxAmount'] ?? req['Taxamount'] ?? req['taxamount'] ?? 0}', 120),
           _buildDataCell('₹${req['paidamount'] ?? 0}', 120),
           _buildDataCell('₹${req['balanceamount'] ?? req['dues'] ?? 0}', 140),
-          _buildDataCell(req['paymenttype'] ?? '-', 120),
+          _buildDataCell(
+            (req['paymenttype'] == 'Bank' && (req['transfer_type'] ?? '').toString().trim().isNotEmpty)
+                ? 'Bank (${req['transfer_type']})'
+                : (req['paymenttype'] ?? '-'),
+            120,
+          ),
           _buildDataCell(req['transactionid'] ?? req['checkqueno'] ?? req['upitransactionid'] ?? '-', 180),
           _buildDataCell(req['paymentdate'] ?? req['receiptdate'] ?? '-', 120),
           _buildDataCell(req['status'] ?? 'Pending', 120),

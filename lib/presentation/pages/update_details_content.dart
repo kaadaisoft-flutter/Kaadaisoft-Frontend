@@ -35,6 +35,7 @@ import '../widgets/update_member_role_dialog.dart';
 
 import '../../utils/api_config.dart';
 import '../../utils/download_helper.dart';
+import '../../utils/postal_code_validator.dart';
 
 
 
@@ -2111,7 +2112,15 @@ class _UpdateDetailsContentState extends State<UpdateDetailsContent> {
 
                 children: [
 
-                  const Text('WhatsApp Number *', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: _darkBrown)),
+                  const Text.rich(
+                    TextSpan(
+                      text: 'WhatsApp Number ',
+                      style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: _darkBrown),
+                      children: [
+                        TextSpan(text: '*', style: TextStyle(color: Colors.red)),
+                      ],
+                    ),
+                  ),
 
                   Row(
 
@@ -3271,7 +3280,7 @@ class _UpdateDetailsContentState extends State<UpdateDetailsContent> {
 
           _row(isMobile, [
 
-            _textField('Zip / Postal Code *', _nriZipCtrl, required: true),
+            _textField('Zip / Postal Code *', _nriZipCtrl, required: true, maxLength: 10),
 
             _textField('Door No & Street Name *', _curStreetCtrl, required: true),
 
@@ -4325,8 +4334,10 @@ class _UpdateDetailsContentState extends State<UpdateDetailsContent> {
               final bool isTamilNaduPin = identical(ctrl, _pincodeCtrl) ||
                   (identical(ctrl, _curPincodeCtrl) && _curAddressType == 'TamilNadu');
 
-              if (isTamilNaduPin && !val.startsWith('6')) {
-                return 'Tamil Nadu PIN code must start with 6';
+              if (isTamilNaduPin && (!val.startsWith('6') || RegExp(r'^(\d)\1{5}$').hasMatch(val))) {
+                return !val.startsWith('6')
+                    ? 'Tamil Nadu PIN code must start with 6'
+                    : 'Invalid PIN code';
               }
             }
 
@@ -4347,100 +4358,21 @@ class _UpdateDetailsContentState extends State<UpdateDetailsContent> {
 
 
   String? _validateOtherStatePin(String pin, String? state, String? city) {
-    final p = pin.trim();
-    if (!RegExp(r'^[0-9]+$').hasMatch(p)) return 'Only numbers allowed';
-    if (p.length != 6) return 'Pin Code must be 6 digits';
-    if (RegExp(r'^(\d)\1{5}$').hasMatch(p)) return 'Invalid PIN code';
-
-    final s = (state ?? '').trim().toLowerCase();
-    final c = (city ?? '').trim().toLowerCase();
-    if (s.isEmpty) return null;
-
-    const Map<String, List<String>> statePrefixes = {
-      'andaman and nicobar': ['744'],
-      'andhra pradesh': ['51', '52', '53'],
-      'arunachal pradesh': ['790', '791', '792'],
-      'assam': ['78'],
-      'bihar': ['80', '81', '82', '83', '84', '85'],
-      'chandigarh': ['160'],
-      'chhattisgarh': ['49'],
-      'dadra and nagar haveli': ['396'],
-      'daman and diu': ['396'],
-      'delhi': ['11'],
-      'goa': ['403'],
-      'gujarat': ['36', '37', '38', '39'],
-      'haryana': ['12', '13'],
-      'himachal pradesh': ['17'],
-      'jammu and kashmir': ['18', '19'],
-      'jharkhand': ['81', '82', '83'],
-      'karnataka': ['56', '57', '58', '59'],
-      'kerala': ['67', '68', '69'],
-      'ladakh': ['194'],
-      'lakshadweep': ['682'],
-      'madhya pradesh': ['45', '46', '47', '48'],
-      'maharashtra': ['40', '41', '42', '43', '44'],
-      'manipur': ['795'],
-      'meghalaya': ['793', '794'],
-      'mizoram': ['796'],
-      'nagaland': ['797', '798'],
-      'odisha': ['75', '76', '77'],
-      'puducherry': ['605', '609', '673', '533'],
-      'punjab': ['14', '15', '16'],
-      'rajasthan': ['30', '31', '32', '33', '34'],
-      'sikkim': ['737'],
-      'tamil nadu': ['60', '61', '62', '63', '64'],
-      'telangana': ['50'],
-      'tripura': ['799'],
-      'uttar pradesh': ['20', '21', '22', '23', '24', '25', '26', '27', '28'],
-      'uttarakhand': ['24', '26'],
-      'west bengal': ['70', '71', '72', '73', '74'],
-    };
-
-    List<String>? matchedPrefixes;
-    for (final entry in statePrefixes.entries) {
-      if (s.contains(entry.key)) {
-        matchedPrefixes = entry.value;
-        break;
-      }
-    }
-    if (matchedPrefixes != null && !matchedPrefixes.any((pre) => p.startsWith(pre))) {
-      return 'Invalid PIN code for ${state!.trim()}';
-    }
-    if ((c == 'bengaluru' || c == 'bangalore') && !p.startsWith('560')) {
-      return 'Bengaluru PIN code must start with 560';
-    }
-    return null;
+    final effectiveState = state == 'Others' ? _manualCurStateCtrl.text.trim() : state;
+    final effectiveCity = city == 'Others' ? _manualCurrDistrictCtrl.text.trim() : city;
+    return PostalCodeValidator.validateIndianPin(pin, state: effectiveState, city: effectiveCity);
   }
 
   String? _validateNriPostalCode(String zip, String? country, String? state, String? city) {
-    final z = zip.trim();
-    if (z.isEmpty) return null;
-    if (RegExp(r'^(\d)\1{3,}$').hasMatch(z)) return 'Invalid postal / PIN code';
-
-    final c = (country ?? '').trim().toLowerCase();
-    if (c == 'india') {
-      return _validateOtherStatePin(z, state, city);
-    }
-    if (c == 'united states' || c == 'usa') {
-      if (!RegExp(r'^\d{5}(-\d{4})?$').hasMatch(z)) return 'Enter a valid 5-digit US ZIP code';
-    } else if (c == 'singapore' || c == 'china' || c == 'russia' || c == 'romania' || c == 'colombia') {
-      if (!RegExp(r'^\d{6}$').hasMatch(z)) return 'Enter a valid 6-digit postal code';
-    } else if (c == 'japan') {
-      if (!RegExp(r'^\d{3}-?\d{4}$').hasMatch(z)) return 'Enter a valid 7-digit Japanese postal code';
-    } else if (c == 'australia' || c == 'new zealand' || c == 'switzerland' || c == 'austria' || c == 'belgium' || c == 'denmark' || c == 'norway' || c == 'south africa') {
-      if (!RegExp(r'^\d{4}$').hasMatch(z)) return 'Enter a valid 4-digit postal code';
-    } else if (c == 'canada') {
-      if (!RegExp(r'^[A-Za-z]\d[A-Za-z][ -]?\d[A-Za-z]\d$').hasMatch(z)) return 'Enter a valid Canadian postal code';
-    } else if (c == 'united kingdom' || c == 'uk') {
-      if (!RegExp(r'^[A-Za-z]{1,2}\d[A-Za-z\d]?\s?\d[A-Za-z]{2}$').hasMatch(z)) return 'Enter a valid UK postcode';
-    } else if (c == 'malaysia' || c == 'germany' || c == 'france' || c == 'italy' || c == 'spain' || c == 'sri lanka' || c == 'thailand' || c == 'indonesia' || c == 'south korea' || c == 'saudi arabia' || c == 'uae' || c == 'united arab emirates') {
-      if (!RegExp(r'^\d{5}$').hasMatch(z)) return 'Enter a valid 5-digit postal code';
-    } else if (RegExp(r'^\d+$').hasMatch(z) && (z.length < 4 || z.length > 6)) {
-      return 'Postal code must be 4 to 6 digits';
-    } else if (!RegExp(r'^[A-Za-z0-9\s\-]{3,10}$').hasMatch(z)) {
-      return 'Enter a valid postal code';
-    }
-    return null;
+    final effectiveCountry = country == 'Others' ? _nriCountryCtrl.text.trim() : country;
+    final effectiveState = state == 'Others' ? _nriStateCtrl.text.trim() : state;
+    final effectiveCity = city == 'Others' ? _nriCityCtrl.text.trim() : city;
+    return PostalCodeValidator.validateNriPostalCode(
+      zip,
+      country: effectiveCountry,
+      state: effectiveState,
+      city: effectiveCity,
+    );
   }
 
   Future<void> _checkPhoneExistence(String phone) async {

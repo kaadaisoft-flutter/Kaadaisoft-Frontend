@@ -26,6 +26,149 @@ class _EventsContentState extends State<EventsContent> {
   String _selectedTab = 'Upcoming';
   static const int _mobilePageSize = 10;
   int _mobileVisibleCount = _mobilePageSize;
+  int _bannerCacheVersion = 0;
+
+  bool _hasEventBanner(Map<String, dynamic> event) {
+    if (event['has_banner'] == true) return true;
+    final raw = (event['Image'] ?? '').toString().trim();
+    return raw.isNotEmpty && raw.toLowerCase() != 'null' && raw.toLowerCase() != 'n/a' && raw.toLowerCase() != 'none';
+  }
+
+  String _resolveEventBannerUrl(Map<String, dynamic> event) {
+    final raw = (event['Image'] ?? '').toString().trim();
+    if (raw.startsWith('http://') || raw.startsWith('https://')) {
+      return raw;
+    }
+    final eventId = event['Id'] ?? event['id'];
+    if (eventId != null) {
+      final versionToken = Uri.encodeComponent('${raw}_$_bannerCacheVersion');
+      return '${ApiConfig.baseUrl}/api/event-banner/$eventId?v=$versionToken';
+    }
+    var cleanPath = raw;
+    if (cleanPath.startsWith('/assets/uploads/')) {
+      cleanPath = cleanPath.substring('/assets/uploads/'.length);
+    } else if (cleanPath.startsWith('assets/uploads/')) {
+      cleanPath = cleanPath.substring('assets/uploads/'.length);
+    } else if (cleanPath.startsWith('uploads/')) {
+      cleanPath = cleanPath.substring('uploads/'.length);
+    }
+    return Uri.encodeFull('${ApiConfig.baseUrl}/assets/uploads/$cleanPath');
+  }
+
+  String _resolveLegacyEventBannerUrl(Map<String, dynamic> event) {
+    final raw = (event['Image'] ?? '').toString().trim();
+    if (raw.startsWith('http://') || raw.startsWith('https://')) {
+      return raw;
+    }
+    var cleanPath = raw;
+    if (cleanPath.startsWith('/assets/uploads/')) {
+      cleanPath = cleanPath.substring('/assets/uploads/'.length);
+    } else if (cleanPath.startsWith('assets/uploads/')) {
+      cleanPath = cleanPath.substring('assets/uploads/'.length);
+    } else if (cleanPath.startsWith('uploads/')) {
+      cleanPath = cleanPath.substring('uploads/'.length);
+    }
+    return Uri.encodeFull('${ApiConfig.baseUrl}/assets/uploads/$cleanPath');
+  }
+
+  Widget _buildEventBannerImage(
+    Map<String, dynamic> event, {
+    required double borderRadius,
+    bool isCompact = true,
+    double? height,
+  }) {
+    final primaryUrl = _resolveEventBannerUrl(event);
+    final legacyUrl = _resolveLegacyEventBannerUrl(event);
+
+    Widget buildLoader(BuildContext context, Widget child, ImageChunkEvent? loadingProgress) {
+      if (loadingProgress == null) return child;
+      return Container(
+        height: height,
+        width: double.infinity,
+        color: const Color(0xFFF8F4F3),
+        child: Center(
+          child: SizedBox(
+            width: isCompact ? 16 : 24,
+            height: isCompact ? 16 : 24,
+            child: const CircularProgressIndicator(strokeWidth: 2, color: Color(0xFF5D1712)),
+          ),
+        ),
+      );
+    }
+
+    Widget buildFallbackOrPlaceholder() {
+      if (legacyUrl.isNotEmpty && legacyUrl != primaryUrl) {
+        return Image.network(
+          legacyUrl,
+          width: double.infinity,
+          height: height,
+          fit: BoxFit.cover,
+          loadingBuilder: buildLoader,
+          errorBuilder: (_, __, ___) => GestureDetector(
+            onTap: () {},
+            child: SizedBox(
+              height: height,
+              width: double.infinity,
+              child: _buildBannerPlaceholder(isCompact: isCompact, isBroken: true),
+            ),
+          ),
+        );
+      }
+      return GestureDetector(
+        onTap: () {},
+        child: SizedBox(
+          height: height,
+          width: double.infinity,
+          child: _buildBannerPlaceholder(isCompact: isCompact, isBroken: true),
+        ),
+      );
+    }
+
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(borderRadius),
+      child: Image.network(
+        primaryUrl,
+        width: double.infinity,
+        height: height,
+        fit: BoxFit.cover,
+        loadingBuilder: buildLoader,
+        errorBuilder: (_, __, ___) => buildFallbackOrPlaceholder(),
+      ),
+    );
+  }
+
+  Widget _buildBannerPlaceholder({bool isCompact = true, bool isBroken = false}) {
+    return Container(
+      width: double.infinity,
+      height: double.infinity,
+      decoration: BoxDecoration(
+        color: const Color(0xFFF8F4F3),
+        borderRadius: BorderRadius.circular(isCompact ? 6 : 12),
+        border: Border.all(color: const Color(0xFFE6D6D3)),
+      ),
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Icon(
+            isBroken ? Icons.broken_image_outlined : Icons.image_outlined,
+            size: isCompact ? 18 : 28,
+            color: const Color(0xFF9E7B75),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            isBroken ? 'No Image' : 'No Banner',
+            style: TextStyle(
+              fontSize: isCompact ? 8.5 : 11,
+              fontWeight: FontWeight.w600,
+              color: const Color(0xFF8C6B65),
+            ),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+        ],
+      ),
+    );
+  }
 
   List<dynamic> get _filteredEvents {
     List<dynamic> filtered = _events;
@@ -416,8 +559,8 @@ class _EventsContentState extends State<EventsContent> {
                           return;
                         }
                         String? ext = result.files.first.extension?.toLowerCase();
-                        if (ext != 'jpg' && ext != 'png') {
-                          showStatusDialog(context, title: 'Error', message: 'Only JPG and PNG formats are supported', type: DialogType.error);
+                        if (ext != 'jpg' && ext != 'jpeg' && ext != 'png' && ext != 'webp') {
+                          showStatusDialog(context, title: 'Error', message: 'Only JPG, JPEG, PNG, and WEBP formats are supported', type: DialogType.error);
                           return;
                         }
                         setDialogState(() => selectedFile = result.files.first);
@@ -477,6 +620,9 @@ class _EventsContentState extends State<EventsContent> {
                         request.files.add(http.MultipartFile.fromBytes('image', selectedFile!.bytes!, filename: selectedFile!.name));
                         var streamedResponse = await request.send();
                         if (streamedResponse.statusCode == 200) {
+                          if (mounted) {
+                            setState(() => _bannerCacheVersion++);
+                          }
                           Navigator.pop(context);
                           _fetchEvents();
                           showStatusDialog(context, title: 'Success', message: 'Banner updated successfully', type: DialogType.success);
@@ -521,11 +667,24 @@ class _EventsContentState extends State<EventsContent> {
                 child: Image.network(
                   imageUrl,
                   fit: BoxFit.contain,
+                  loadingBuilder: (context, child, loadingProgress) {
+                    if (loadingProgress == null) return child;
+                    return Container(
+                      width: 260,
+                      height: 200,
+                      color: Colors.black26,
+                      child: const Center(child: CircularProgressIndicator(color: Colors.white)),
+                    );
+                  },
                   errorBuilder: (context, error, stackTrace) => Container(
-                    width: 300,
-                    height: 300,
-                    color: Colors.white,
-                    child: const Center(child: Icon(Icons.broken_image, size: 50, color: Colors.grey)),
+                    width: 280,
+                    height: 220,
+                    padding: const EdgeInsets.all(16),
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: _buildBannerPlaceholder(isCompact: false, isBroken: true),
                   ),
                 ),
               ),
@@ -685,8 +844,8 @@ class _EventsContentState extends State<EventsContent> {
                                   return;
                                 }
                                 String? ext = result.files.first.extension?.toLowerCase();
-                                if (ext != 'jpg' && ext != 'png') {
-                                  showStatusDialog(context, title: 'Error', message: 'Only JPG and PNG formats are supported', type: DialogType.error);
+                                if (ext != 'jpg' && ext != 'jpeg' && ext != 'png' && ext != 'webp') {
+                                  showStatusDialog(context, title: 'Error', message: 'Only JPG, JPEG, PNG, and WEBP formats are supported', type: DialogType.error);
                                   return;
                                 }
                                 setDialogState(() => selectedBanner = result.files.first);
@@ -874,6 +1033,9 @@ class _EventsContentState extends State<EventsContent> {
                         var response = await http.Response.fromStream(streamedResponse);
 
                         if (response.statusCode == 200) {
+                          if (mounted) {
+                            setState(() => _bannerCacheVersion++);
+                          }
                           Navigator.pop(context);
                           _fetchEvents();
                           showStatusDialog(context, title: 'Success', message: 'Event created successfully', type: DialogType.success);
@@ -1117,13 +1279,13 @@ class _EventsContentState extends State<EventsContent> {
                                 padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 16),
                                 child: Row(
                                   children: [
-                                    _buildHeaderCell(AppLocalizations.of(context)?.sNo ?? 'S.NO', 60, alignment: Alignment.center),
-                                    Expanded(flex: 2, child: _buildHeaderCell(AppLocalizations.of(context)?.eventNameHeader ?? 'EVENT NAME', 150)),
-                                      if (widget.role == 1)
-                                        _buildHeaderCell('ACTIONS', 120, alignment: Alignment.center),
-                                    _buildHeaderCell(AppLocalizations.of(context)?.bannerHeader ?? 'BANNER', 120, alignment: Alignment.center),
-                                    Expanded(flex: 2, child: _buildHeaderCell(AppLocalizations.of(context)?.durationHeader ?? 'DURATION', 150)),
-                                    _buildHeaderCell(AppLocalizations.of(context)?.taxAmount ?? 'TAX AMOUNT', 120, alignment: Alignment.center),
+                                    _buildHeaderCell(AppLocalizations.of(context)?.sNo ?? 'S.NO', 64, alignment: Alignment.center),
+                                    Expanded(flex: 3, child: _buildHeaderCell(AppLocalizations.of(context)?.eventNameHeader ?? 'EVENT NAME', 150, alignment: Alignment.centerLeft)),
+                                    if (widget.role == 1)
+                                      Expanded(flex: 2, child: _buildHeaderCell('ACTIONS', 120, alignment: Alignment.center)),
+                                    Expanded(flex: 2, child: _buildHeaderCell(AppLocalizations.of(context)?.bannerHeader ?? 'BANNER', 120, alignment: Alignment.center)),
+                                    Expanded(flex: 3, child: _buildHeaderCell(AppLocalizations.of(context)?.durationHeader ?? 'DURATION', 150, alignment: Alignment.center)),
+                                    Expanded(flex: 2, child: _buildHeaderCell(AppLocalizations.of(context)?.taxAmount ?? 'TAX AMOUNT', 120, alignment: Alignment.center)),
                                   ],
                                 ),
                               ),
@@ -1145,102 +1307,102 @@ class _EventsContentState extends State<EventsContent> {
                                         padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 16),
                                         child: Row(
                                           children: [
-                                            _buildDataCell('${index + 1}', 60, alignment: Alignment.center),
-                                            Expanded(flex: 2, child: _buildDataCell(event['EventName'] ?? 'N/A', 150, isBold: true)),
+                                            _buildDataCell('${index + 1}', 64, alignment: Alignment.center),
+                                            Expanded(flex: 3, child: _buildDataCell(event['EventName'] ?? 'N/A', 150, isBold: true, alignment: Alignment.centerLeft)),
                                             if (widget.role == 1)
-                                              _buildDataCell('', 120, child: Row(
-                                                mainAxisAlignment: MainAxisAlignment.center,
-                                                children: [
-                                                  _buildIconButton(Icons.edit_outlined, const Color(0xFF5D1712), () => _showUpdateEventDialog(event), tooltip: 'Edit'),
-                                                  const SizedBox(width: 8),
-                                                  _buildIconButton(Icons.delete_outline, Colors.red, () => _showDeleteConfirmationDialog(event), tooltip: 'Delete'),
-                                                ],
-                                              )),
-                                            // Banner Column
-                                            _buildDataCell('', 120, child: Align(
-                                              alignment: Alignment.center,
-                                              child: Container(
-                                                width: 80,
-                                                height: 46,
-                                                decoration: BoxDecoration(
-                                                  color: Colors.grey[100],
-                                                  borderRadius: BorderRadius.circular(4),
-                                                ),
-                                                child: Stack(
-                                                  alignment: Alignment.bottomCenter,
+                                              Expanded(
+                                                flex: 2,
+                                                child: _buildDataCell('', 120, child: Row(
+                                                  mainAxisAlignment: MainAxisAlignment.center,
                                                   children: [
-                                                    SizedBox.expand(
-                                                      child: event['Image'] != null && event['Image'].toString().isNotEmpty && event['Image'].toString() != 'null' && event['Image'].toString() != 'N/A'
-                                                        ? InkWell(
-                                                            onTap: () => _showFullScreenImage(Uri.encodeFull('${ApiConfig.baseUrl}/assets/uploads/${event['Image']}')),
-                                                            child: ClipRRect(
-                                                              borderRadius: BorderRadius.circular(4),
-                                                              child: Image.network(
-                                                                Uri.encodeFull('${ApiConfig.baseUrl}/assets/uploads/${event['Image']}'),
-                                                                fit: BoxFit.cover,
-                                                                errorBuilder: (context, error, stackTrace) => GestureDetector(
-                                                                  onTap: () {}, // Consume tap to prevent opening dialog
-                                                                  child: Tooltip(
-                                                                    message: 'image not found',
-                                                                    child: Container(
-                                                                      color: Colors.grey[100],
-                                                                      child: Icon(Icons.image_not_supported, color: Colors.grey[400]),
-                                                                    ),
-                                                                  ),
-                                                                ),
-                                                              ),
-                                                            ),
-                                                          )
-                                                        : Tooltip(
-                                                            message: 'image not found',
-                                                            child: Icon(Icons.image_not_supported, color: Colors.grey[400]),
-                                                          ),
-                                                    ),
-                                                    if (widget.role == 1)
-                                                      InkWell(
-                                                        onTap: () => _showUpdateBannerDialog(event),
-                                                        child: Container(
-                                                          width: double.infinity,
-                                                          color: Colors.black.withOpacity(0.7),
-                                                          padding: const EdgeInsets.symmetric(vertical: 2),
-                                                          child: const Text('CHANGE', textAlign: TextAlign.center, style: TextStyle(color: Colors.white, fontSize: 8, fontWeight: FontWeight.bold)),
-                                                        ),
-                                                      ),
+                                                    _buildIconButton(Icons.edit_outlined, const Color(0xFF5D1712), () => _showUpdateEventDialog(event), tooltip: 'Edit'),
+                                                    const SizedBox(width: 8),
+                                                    _buildIconButton(Icons.delete_outline, Colors.red, () => _showDeleteConfirmationDialog(event), tooltip: 'Delete'),
                                                   ],
-                                                ),
+                                                )),
                                               ),
-                                            )),
-                                            // Duration Column
-                                            Expanded(flex: 2, child: _buildDataCell('', 150, child: Column(
-                                              mainAxisAlignment: MainAxisAlignment.center,
-                                              crossAxisAlignment: CrossAxisAlignment.start,
-                                              children: [
-                                                _buildDateInfo(AppLocalizations.of(context)?.fromDate ?? 'From:', event['From_date'], alignment: MainAxisAlignment.start),
-                                                const SizedBox(height: 4),
-                                                _buildDateInfo(AppLocalizations.of(context)?.toDate ?? 'To:', event['To_date'], alignment: MainAxisAlignment.start),
-                                              ],
-                                            ))),
-                                            // Tax Amount Column
-                                            _buildDataCell('', 120, child: Align(
-                                              alignment: Alignment.center,
-                                              child: Container(
-                                                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-                                                decoration: BoxDecoration(
-                                                  color: const Color(0xFF5D1712).withOpacity(0.1),
-                                                  borderRadius: BorderRadius.circular(4),
-                                                  border: Border.all(color: const Color(0xFF5D1712).withOpacity(0.2)),
-                                                ),
-                                                child: FittedBox(
-                                                  fit: BoxFit.scaleDown,
-                                                  child: Text(
-                                                    '₹ ${_formatCurrency(event['TaxAmount'])}',
-                                                    style: const TextStyle(color: const Color(0xFF5D1712), fontWeight: FontWeight.bold, fontSize: 13),
-                                                    overflow: TextOverflow.ellipsis,
-                                                    maxLines: 1,
+                                            // Banner Column
+                                            Expanded(
+                                              flex: 2,
+                                              child: _buildDataCell('', 120, child: Align(
+                                                alignment: Alignment.center,
+                                                child: Container(
+                                                  width: 96,
+                                                  height: 54,
+                                                  decoration: BoxDecoration(
+                                                    color: const Color(0xFFF8F4F3),
+                                                    borderRadius: BorderRadius.circular(6),
+                                                  ),
+                                                  child: Stack(
+                                                    alignment: Alignment.bottomCenter,
+                                                    children: [
+                                                      SizedBox.expand(
+                                                        child: _hasEventBanner(event)
+                                                          ? InkWell(
+                                                              onTap: () => _showFullScreenImage(_resolveEventBannerUrl(event)),
+                                                              child: _buildEventBannerImage(event, borderRadius: 6, isCompact: true),
+                                                            )
+                                                          : _buildBannerPlaceholder(isCompact: true),
+                                                      ),
+                                                      if (widget.role == 1)
+                                                        InkWell(
+                                                          onTap: () => _showUpdateBannerDialog(event),
+                                                          child: Container(
+                                                            width: double.infinity,
+                                                            decoration: BoxDecoration(
+                                                              color: Colors.black.withOpacity(0.68),
+                                                              borderRadius: const BorderRadius.vertical(bottom: Radius.circular(6)),
+                                                            ),
+                                                            padding: const EdgeInsets.symmetric(vertical: 2),
+                                                            child: const Text('CHANGE', textAlign: TextAlign.center, style: TextStyle(color: Colors.white, fontSize: 8, fontWeight: FontWeight.bold)),
+                                                          ),
+                                                        ),
+                                                    ],
                                                   ),
                                                 ),
-                                              ),
-                                            )),
+                                              )),
+                                            ),
+                                            // Duration Column
+                                            Expanded(
+                                              flex: 3,
+                                              child: _buildDataCell('', 150, child: Center(
+                                                child: IntrinsicWidth(
+                                                  child: Column(
+                                                    mainAxisAlignment: MainAxisAlignment.center,
+                                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                                    children: [
+                                                      _buildDateInfo(AppLocalizations.of(context)?.fromDate ?? 'From:', event['From_date'], alignment: MainAxisAlignment.start),
+                                                      const SizedBox(height: 4),
+                                                      _buildDateInfo(AppLocalizations.of(context)?.toDate ?? 'To:', event['To_date'], alignment: MainAxisAlignment.start),
+                                                    ],
+                                                  ),
+                                                ),
+                                              )),
+                                            ),
+                                            // Tax Amount Column
+                                            Expanded(
+                                              flex: 2,
+                                              child: _buildDataCell('', 120, child: Align(
+                                                alignment: Alignment.center,
+                                                child: Container(
+                                                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+                                                  decoration: BoxDecoration(
+                                                    color: const Color(0xFF5D1712).withOpacity(0.1),
+                                                    borderRadius: BorderRadius.circular(4),
+                                                    border: Border.all(color: const Color(0xFF5D1712).withOpacity(0.2)),
+                                                  ),
+                                                  child: FittedBox(
+                                                    fit: BoxFit.scaleDown,
+                                                    child: Text(
+                                                      '₹ ${_formatCurrency(event['TaxAmount'])}',
+                                                      style: const TextStyle(color: const Color(0xFF5D1712), fontWeight: FontWeight.bold, fontSize: 13),
+                                                      overflow: TextOverflow.ellipsis,
+                                                      maxLines: 1,
+                                                    ),
+                                                  ),
+                                                ),
+                                              )),
+                                            ),
                                           ],
                                         ),
                                       );
@@ -1434,11 +1596,8 @@ class _EventsContentState extends State<EventsContent> {
   void _showEventDetailsSheet(dynamic event) {
     final (statusLabel, statusColor) = _getEventStatusLabel(event);
     final eventName = (event['EventName'] ?? 'N/A').toString();
-    final hasImage = event['Image'] != null &&
-        event['Image'].toString().isNotEmpty &&
-        event['Image'].toString() != 'null' &&
-        event['Image'].toString() != 'N/A';
-    final imageUrl = hasImage ? Uri.encodeFull('${ApiConfig.baseUrl}/assets/uploads/${event['Image']}') : '';
+    final hasImage = _hasEventBanner(event);
+    final imageUrl = hasImage ? _resolveEventBannerUrl(event) : '';
     final deadline = (event['payment_deadline'] ?? event['PaymentDeadline'] ?? event['LastDate'] ?? '').toString().trim();
     final description = (event['Description'] ?? event['description'] ?? event['EventDescription'] ?? '').toString().trim();
     final venue = (event['Venue'] ?? event['venue'] ?? event['Location'] ?? event['location'] ?? '').toString().trim();
@@ -1526,21 +1685,19 @@ class _EventsContentState extends State<EventsContent> {
                       InkWell(
                         onTap: () => _showFullScreenImage(imageUrl),
                         borderRadius: BorderRadius.circular(12),
-                        child: ClipRRect(
-                          borderRadius: BorderRadius.circular(12),
-                          child: Image.network(
-                            imageUrl,
-                            width: double.infinity,
-                            height: 180,
-                            fit: BoxFit.cover,
-                            errorBuilder: (_, __, ___) => Container(
-                              height: 120,
-                              width: double.infinity,
-                              color: Colors.grey.shade100,
-                              child: Icon(Icons.image_not_supported, color: Colors.grey.shade400, size: 40),
-                            ),
-                          ),
+                        child: _buildEventBannerImage(
+                          event,
+                          borderRadius: 12,
+                          isCompact: false,
+                          height: 180,
                         ),
+                      ),
+                      const SizedBox(height: 16),
+                    ] else ...[
+                      SizedBox(
+                        height: 100,
+                        width: double.infinity,
+                        child: _buildBannerPlaceholder(isCompact: false),
                       ),
                       const SizedBox(height: 16),
                     ],
@@ -1854,48 +2011,32 @@ class _EventsContentState extends State<EventsContent> {
                     ),
                     const SizedBox(height: 4),
                     Container(
-                      width: 80,
-                      height: 80,
+                      width: 84,
+                      height: 84,
                       decoration: BoxDecoration(
-                        color: Colors.grey[100],
+                        color: const Color(0xFFF8F4F3),
                         borderRadius: BorderRadius.circular(8),
                       ),
                       child: Stack(
                         alignment: Alignment.bottomCenter,
                         children: [
                           SizedBox.expand(
-                            child: event['Image'] != null && event['Image'].toString().isNotEmpty && event['Image'].toString() != 'null' && event['Image'].toString() != 'N/A'
+                            child: _hasEventBanner(event)
                               ? InkWell(
-                                  onTap: () => _showFullScreenImage(Uri.encodeFull('${ApiConfig.baseUrl}/assets/uploads/${event['Image']}')),
-                                  child: ClipRRect(
-                                    borderRadius: BorderRadius.circular(8),
-                                    child: Image.network(
-                                      Uri.encodeFull('${ApiConfig.baseUrl}/assets/uploads/${event['Image']}'),
-                                      fit: BoxFit.cover,
-                                      errorBuilder: (context, error, stackTrace) => GestureDetector(
-                                        onTap: () {},
-                                        child: Tooltip(
-                                          message: 'image not found',
-                                          child: Container(
-                                            color: Colors.grey[100],
-                                            child: Icon(Icons.image_not_supported, color: Colors.grey[400]),
-                                          ),
-                                        ),
-                                      ),
-                                    ),
-                                  ),
+                                  onTap: () => _showFullScreenImage(_resolveEventBannerUrl(event)),
+                                  child: _buildEventBannerImage(event, borderRadius: 8, isCompact: true),
                                 )
-                              : Tooltip(
-                                  message: 'image not found',
-                                  child: Icon(Icons.image_not_supported, color: Colors.grey[400]),
-                                ),
+                              : _buildBannerPlaceholder(isCompact: true),
                           ),
                           if (widget.role == 1)
                             InkWell(
                               onTap: () => _showUpdateBannerDialog(event),
                               child: Container(
                                 width: double.infinity,
-                                color: Colors.black.withOpacity(0.7),
+                                decoration: BoxDecoration(
+                                  color: Colors.black.withOpacity(0.68),
+                                  borderRadius: const BorderRadius.vertical(bottom: Radius.circular(8)),
+                                ),
                                 padding: const EdgeInsets.symmetric(vertical: 4),
                                 child: const Text('CHANGE', textAlign: TextAlign.center, style: TextStyle(color: Colors.white, fontSize: 9, fontWeight: FontWeight.bold)),
                               ),

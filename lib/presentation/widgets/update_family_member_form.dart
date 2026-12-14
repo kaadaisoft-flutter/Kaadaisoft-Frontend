@@ -16,6 +16,7 @@ import 'custom_dialog.dart';
 import 'camera_capture_dialog.dart';
 import '../../utils/api_config.dart';
 import '../../utils/download_helper.dart';
+import '../../utils/postal_code_validator.dart';
 import '../../services/geo_data_service.dart';
 import '../../l10n/app_localizations.dart';
 import 'add_family_member_form.dart';
@@ -104,13 +105,26 @@ class _UpdateFamilyMemberFormState extends State<UpdateFamilyMemberForm> {
   final _manualCountryController = TextEditingController();
   final _manualCurrStateController = TextEditingController();
   final _manualCurrCityController = TextEditingController();
+  final _manualDistrictController = TextEditingController();
+  final _manualTalukController = TextEditingController();
+  final _manualPanchayatController = TextEditingController();
+  final _manualVillageController = TextEditingController();
+  final _manualCurrDistrictController = TextEditingController();
+  final _manualCurrTalukController = TextEditingController();
+  final _manualCurrPanchayatController = TextEditingController();
+  final _manualCurrVillageController = TextEditingController();
 
   List<String> _withOthers(List<String> items) => [...items.where((e) => e != 'Others'), 'Others'];
   String _selectedAliveStatus = 'Alive';
   String? _selectedHusbandKulam;
+  final _customHusbandKulamController = TextEditingController();
   String? _selectedWifeKulam;
+  final _customWifeKulamController = TextEditingController();
   bool _wasAlreadyMarried = false;
   String? _selectedKulam;
+  final _customKulamController = TextEditingController();
+  final _customEducationController = TextEditingController();
+  final _customProfessionController = TextEditingController();
 
   bool get _isKulamSelectable {
     final r = _selectedRelationship?.trim().toLowerCase();
@@ -752,7 +766,21 @@ class _UpdateFamilyMemberFormState extends State<UpdateFamilyMemberForm> {
                       ]),
                       _buildResponsiveRow(isMobile, [
                         _isKulamSelectable
-                            ? _buildDropdownField('Kulam *', _kulams, _selectedKulam, (v) => setState(() => _selectedKulam = v))
+                            ? Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  _buildDropdownField('Kulam *', _kulams, _selectedKulam, (v) {
+                                    setState(() {
+                                      _selectedKulam = v;
+                                      if (v != 'Others') _customKulamController.clear();
+                                    });
+                                  }),
+                                  if (_selectedKulam == 'Others') ...[
+                                    const SizedBox(height: 12),
+                                    _buildInputField('Enter Kulam *', _customKulamController, maxLength: 100),
+                                  ],
+                                ],
+                              )
                             : _buildInputField('Kulam *', TextEditingController(text: 'Poondurai Kaadai'), readOnly: true),
                         if (!isMobile) const SizedBox(),
                         if (!isMobile) const SizedBox(),
@@ -765,7 +793,21 @@ class _UpdateFamilyMemberFormState extends State<UpdateFamilyMemberForm> {
                         ]),
                         _buildResponsiveRow(isMobile, [
                           _buildIntlPhoneField('Husband Phone *', _husbandMobileController, validator: (v) => (v == null || v.isEmpty) ? 'Required' : null),
-                          _buildDropdownField('Husband Kulam *', _kulams, _selectedHusbandKulam, (v) => setState(() => _selectedHusbandKulam = v)),
+                          Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              _buildDropdownField('Husband Kulam *', _kulams, _selectedHusbandKulam, (v) {
+                                setState(() {
+                                  _selectedHusbandKulam = v;
+                                  if (v != 'Others') _customHusbandKulamController.clear();
+                                });
+                              }),
+                              if (_selectedHusbandKulam == 'Others') ...[
+                                const SizedBox(height: 12),
+                                _buildInputField('Enter Husband Kulam *', _customHusbandKulamController, maxLength: 100),
+                              ],
+                            ],
+                          ),
                         ]),
                       ],
                       if ((_selectedRelationship == 'Brother' || _selectedRelationship == 'Son') && _selectedMarried == 'Yes') ...[
@@ -798,52 +840,86 @@ class _UpdateFamilyMemberFormState extends State<UpdateFamilyMemberForm> {
                         ]),
                         _buildResponsiveRow(isMobile, [
                           _buildIntlPhoneField('Wife Phone', _wifeMobileController),
-                          _buildDropdownField('Wife Kulam', _kulams, _selectedWifeKulam, (v) => setState(() => _selectedWifeKulam = v)),
+                          Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              _buildDropdownField('Wife Kulam', _kulams, _selectedWifeKulam, (v) {
+                                setState(() {
+                                  _selectedWifeKulam = v;
+                                  if (v != 'Others') _customWifeKulamController.clear();
+                                });
+                              }),
+                              if (_selectedWifeKulam == 'Others') ...[
+                                const SizedBox(height: 12),
+                                _buildInputField('Enter Wife Kulam *', _customWifeKulamController, maxLength: 100),
+                              ],
+                            ],
+                          ),
                         ]),
                       ],
                       const SizedBox(height: 32),
                       _buildSectionTitle(Icons.work_outline, 'Education & Career'),
                       const SizedBox(height: 16),
                       _buildResponsiveRow(isMobile, [
-                        _buildDropdownField('Education *', _educations, _selectedEducation, (v) {
-                          setState(() {
-                            _selectedEducation = v;
-                            final mapped = _getProfessionForEducation(v);
-                            if (mapped != null) {
-                              _selectedProfession = mapped;
-                              if (_selectedProfession != 'Doctor' && _selectedProfession != 'Lawyer') {
-                                _isProfilePublished = false;
-                                _publishOption = 'No';
-                              }
-                            } else {
-                              final isMedical = ['MBBS', 'BDS', 'MD', 'MS', 'MDS'].contains(v?.trim());
-                              final isLaw = ['LLB', 'LLM'].contains(v?.trim());
-                              if (_selectedProfession == 'Doctor' && !isMedical) {
-                                _selectedProfession = null;
-                                _isProfilePublished = false;
-                                _publishOption = 'No';
-                              } else if (_selectedProfession == 'Lawyer' && !isLaw) {
-                                _selectedProfession = null;
-                                _isProfilePublished = false;
-                                _publishOption = 'No';
-                              }
-                            }
-                            if (v != null) {
-                              if (_qualificationsController.text.trim().isEmpty || _educations.contains(_qualificationsController.text.trim())) {
-                                _qualificationsController.text = v;
-                              }
-                            }
-                          });
-                        }),
-                        _buildDropdownField('Profession *', _getFilteredProfessions(_selectedEducation), _selectedProfession, (v) {
-                          setState(() {
-                            _selectedProfession = v;
-                            if (_selectedProfession != 'Doctor' && _selectedProfession != 'Lawyer') {
-                              _isProfilePublished = false;
-                              _publishOption = 'No';
-                            }
-                          });
-                        }),
+                        Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            _buildDropdownField('Education *', _educations, _selectedEducation, (v) {
+                              setState(() {
+                                _selectedEducation = v;
+                                if (v != 'Others') _customEducationController.clear();
+                                final mapped = _getProfessionForEducation(v);
+                                if (mapped != null) {
+                                  _selectedProfession = mapped;
+                                  if (_selectedProfession != 'Doctor' && _selectedProfession != 'Lawyer') {
+                                    _isProfilePublished = false;
+                                    _publishOption = 'No';
+                                  }
+                                } else {
+                                  final isMedical = ['MBBS', 'BDS', 'MD', 'MS', 'MDS'].contains(v?.trim());
+                                  final isLaw = ['LLB', 'LLM'].contains(v?.trim());
+                                  if (_selectedProfession == 'Doctor' && !isMedical) {
+                                    _selectedProfession = null;
+                                    _isProfilePublished = false;
+                                    _publishOption = 'No';
+                                  } else if (_selectedProfession == 'Lawyer' && !isLaw) {
+                                    _selectedProfession = null;
+                                    _isProfilePublished = false;
+                                    _publishOption = 'No';
+                                  }
+                                }
+                                if (v != null && v != 'Others') {
+                                  if (_qualificationsController.text.trim().isEmpty || _educations.contains(_qualificationsController.text.trim())) {
+                                    _qualificationsController.text = v;
+                                  }
+                                }
+                              });
+                            }),
+                            if (_selectedEducation == 'Others') ...[
+                              const SizedBox(height: 12),
+                              _buildInputField('Enter Education *', _customEducationController, maxLength: 100),
+                            ],
+                          ],
+                        ),
+                        Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            _buildDropdownField('Profession *', _getFilteredProfessions(_selectedEducation), _selectedProfession, (v) {
+                              setState(() {
+                                _selectedProfession = v;
+                                if (v != 'Others') _customProfessionController.clear();
+                                if (_selectedProfession != 'Doctor' && _selectedProfession != 'Lawyer') {
+                                  _isProfilePublished = false;
+                                  _publishOption = 'No';
+                                }
+                              });
+                            }),
+                            if (_selectedProfession == 'Others') ...[
+                              const SizedBox(height: 12),
+                              _buildInputField('Enter Profession *', _customProfessionController, maxLength: 100),
+                            ],
+                          ],
+                        ),
                         if (!isMobile) const SizedBox(),
                       ]),
                       if (_selectedProfession == 'Doctor' || _selectedProfession == 'Lawyer') ...[
@@ -972,12 +1048,120 @@ class _UpdateFamilyMemberFormState extends State<UpdateFamilyMemberForm> {
                       _buildSectionTitle(Icons.location_on_outlined, 'Native Address'),
                       const SizedBox(height: 16),
                       _buildResponsiveRow(isMobile, [
-                        _buildDropdownField('District *', _districts, _selectedDistrict, (v) { setState(() { _selectedDistrict = v; _selectedTaluk = null; _taluks = []; _selectedPanchayat = null; _panchayats = []; _selectedVillage = null; _villages = []; if (_currSameAsNative) _currSameAsNative = false; }); if (v != null) _fetchTaluks(v); }),
-                        _buildDropdownField('Taluk *', _taluks, _selectedTaluk, (v) { setState(() { _selectedTaluk = v; _selectedPanchayat = null; _panchayats = []; _selectedVillage = null; _villages = []; if (_currSameAsNative) _currSameAsNative = false; }); if (v != null) _fetchPanchayats(v); }),
-                        _buildDropdownField('Panchayat *', _panchayats, _selectedPanchayat, (v) { setState(() { _selectedPanchayat = v; _selectedVillage = null; _villages = []; if (_currSameAsNative) _currSameAsNative = false; }); if (v != null) _fetchVillages(v); }),
+                        Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            _buildDropdownField('District *', _withOthers(_districts), _selectedDistrict, (v) {
+                              if (v == 'Others') {
+                                setState(() {
+                                  _selectedDistrict = 'Others';
+                                  _selectedTaluk = null;
+                                  _taluks = [];
+                                  _selectedPanchayat = null;
+                                  _panchayats = [];
+                                  _selectedVillage = null;
+                                  _villages = [];
+                                  if (_currSameAsNative) _currSameAsNative = false;
+                                });
+                              } else {
+                                setState(() {
+                                  _selectedDistrict = v;
+                                  _selectedTaluk = null;
+                                  _taluks = [];
+                                  _selectedPanchayat = null;
+                                  _panchayats = [];
+                                  _selectedVillage = null;
+                                  _villages = [];
+                                  if (_currSameAsNative) _currSameAsNative = false;
+                                });
+                                _manualDistrictController.clear();
+                                if (v != null) _fetchTaluks(v);
+                              }
+                            }),
+                            if (_selectedDistrict == 'Others') ...[
+                              const SizedBox(height: 12),
+                              _buildInputField('Enter District Name *', _manualDistrictController, maxLength: 100),
+                            ],
+                          ],
+                        ),
+                        Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            _buildDropdownField('Taluk *', _withOthers(_taluks), _selectedTaluk, (v) {
+                              if (v == 'Others') {
+                                setState(() {
+                                  _selectedTaluk = 'Others';
+                                  _selectedPanchayat = null;
+                                  _panchayats = [];
+                                  _selectedVillage = null;
+                                  _villages = [];
+                                  if (_currSameAsNative) _currSameAsNative = false;
+                                });
+                              } else {
+                                setState(() {
+                                  _selectedTaluk = v;
+                                  _selectedPanchayat = null;
+                                  _panchayats = [];
+                                  _selectedVillage = null;
+                                  _villages = [];
+                                  if (_currSameAsNative) _currSameAsNative = false;
+                                });
+                                _manualTalukController.clear();
+                                if (v != null) _fetchPanchayats(v);
+                              }
+                            }),
+                            if (_selectedTaluk == 'Others') ...[
+                              const SizedBox(height: 12),
+                              _buildInputField('Enter Taluk Name *', _manualTalukController, maxLength: 100),
+                            ],
+                          ],
+                        ),
+                        Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            _buildDropdownField('Panchayat *', _withOthers(_panchayats), _selectedPanchayat, (v) {
+                              if (v == 'Others') {
+                                setState(() {
+                                  _selectedPanchayat = 'Others';
+                                  _selectedVillage = null;
+                                  _villages = [];
+                                  if (_currSameAsNative) _currSameAsNative = false;
+                                });
+                              } else {
+                                setState(() {
+                                  _selectedPanchayat = v;
+                                  _selectedVillage = null;
+                                  _villages = [];
+                                  if (_currSameAsNative) _currSameAsNative = false;
+                                });
+                                _manualPanchayatController.clear();
+                                if (v != null) _fetchVillages(v);
+                              }
+                            }),
+                            if (_selectedPanchayat == 'Others') ...[
+                              const SizedBox(height: 12),
+                              _buildInputField('Enter Panchayat Name *', _manualPanchayatController, maxLength: 100),
+                            ],
+                          ],
+                        ),
                       ]),
                       _buildResponsiveRow(isMobile, [
-                        _buildDropdownField('Village Name *', _villages, _selectedVillage, (v) => setState(() { _selectedVillage = v; if (_currSameAsNative) _currSameAsNative = false; })),
+                        Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            _buildDropdownField('Village Name *', _withOthers(_villages), _selectedVillage, (v) {
+                              setState(() {
+                                _selectedVillage = v;
+                                if (v != 'Others') _manualVillageController.clear();
+                                if (_currSameAsNative) _currSameAsNative = false;
+                              });
+                            }),
+                            if (_selectedVillage == 'Others') ...[
+                              const SizedBox(height: 12),
+                              _buildInputField('Enter Village Name *', _manualVillageController, maxLength: 100),
+                            ],
+                          ],
+                        ),
                         _buildInputField('Door No & Street Name *', _streetController, hint: 'e.g. 1/4, Nehru Street', maxLength: 254),
                         _buildInputField('Pin Code *', _pinCodeController, keyboardType: TextInputType.number, maxLength: 6),
                       ]),
@@ -1001,6 +1185,10 @@ class _UpdateFamilyMemberFormState extends State<UpdateFamilyMemberForm> {
                           _selectedCurrState = null;
                           _selectedCurrCity = null;
                           _selectedCountry = null;
+                          _manualCurrDistrictController.clear();
+                          _manualCurrTalukController.clear();
+                          _manualCurrPanchayatController.clear();
+                          _manualCurrVillageController.clear();
                           _currStreetController.clear();
                           _currPinCodeController.clear();
                           _currFullAddressController.clear();
@@ -1018,12 +1206,113 @@ class _UpdateFamilyMemberFormState extends State<UpdateFamilyMemberForm> {
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 _buildResponsiveRow(isMobile, [
-                                  _buildDropdownField('District *', _currDistricts, _selectedCurrDistrict, (v) { setState(() { _selectedCurrDistrict = v; _selectedCurrTaluk = null; _currTaluks = []; _selectedCurrPanchayat = null; _currPanchayats = []; _selectedCurrVillage = null; _currVillages = []; }); if (v != null) _fetchCurrTaluks(v); }),
-                                  _buildDropdownField('Taluk *', _currTaluks, _selectedCurrTaluk, (v) { setState(() { _selectedCurrTaluk = v; _selectedCurrPanchayat = null; _currPanchayats = []; _selectedCurrVillage = null; _currVillages = []; }); if (v != null) _fetchCurrPanchayats(v); }),
-                                  _buildDropdownField('Panchayat *', _currPanchayats, _selectedCurrPanchayat, (v) { setState(() { _selectedCurrPanchayat = v; _selectedCurrVillage = null; _currVillages = []; }); if (v != null) _fetchCurrVillages(v); }),
+                                  Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      _buildDropdownField('District *', _withOthers(_currDistricts), _selectedCurrDistrict, (v) {
+                                        if (v == 'Others') {
+                                          setState(() {
+                                            _selectedCurrDistrict = 'Others';
+                                            _selectedCurrTaluk = null;
+                                            _currTaluks = [];
+                                            _selectedCurrPanchayat = null;
+                                            _currPanchayats = [];
+                                            _selectedCurrVillage = null;
+                                            _currVillages = [];
+                                          });
+                                        } else {
+                                          setState(() {
+                                            _selectedCurrDistrict = v;
+                                            _selectedCurrTaluk = null;
+                                            _currTaluks = [];
+                                            _selectedCurrPanchayat = null;
+                                            _currPanchayats = [];
+                                            _selectedCurrVillage = null;
+                                            _currVillages = [];
+                                          });
+                                          _manualCurrDistrictController.clear();
+                                          if (v != null) _fetchCurrTaluks(v);
+                                        }
+                                      }),
+                                      if (_selectedCurrDistrict == 'Others') ...[
+                                        const SizedBox(height: 12),
+                                        _buildInputField('Enter District Name *', _manualCurrDistrictController, maxLength: 100),
+                                      ],
+                                    ],
+                                  ),
+                                  Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      _buildDropdownField('Taluk *', _withOthers(_currTaluks), _selectedCurrTaluk, (v) {
+                                        if (v == 'Others') {
+                                          setState(() {
+                                            _selectedCurrTaluk = 'Others';
+                                            _selectedCurrPanchayat = null;
+                                            _currPanchayats = [];
+                                            _selectedCurrVillage = null;
+                                            _currVillages = [];
+                                          });
+                                        } else {
+                                          setState(() {
+                                            _selectedCurrTaluk = v;
+                                            _selectedCurrPanchayat = null;
+                                            _currPanchayats = [];
+                                            _selectedCurrVillage = null;
+                                            _currVillages = [];
+                                          });
+                                          _manualCurrTalukController.clear();
+                                          if (v != null) _fetchCurrPanchayats(v);
+                                        }
+                                      }),
+                                      if (_selectedCurrTaluk == 'Others') ...[
+                                        const SizedBox(height: 12),
+                                        _buildInputField('Enter Taluk Name *', _manualCurrTalukController, maxLength: 100),
+                                      ],
+                                    ],
+                                  ),
+                                  Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      _buildDropdownField('Panchayat *', _withOthers(_currPanchayats), _selectedCurrPanchayat, (v) {
+                                        if (v == 'Others') {
+                                          setState(() {
+                                            _selectedCurrPanchayat = 'Others';
+                                            _selectedCurrVillage = null;
+                                            _currVillages = [];
+                                          });
+                                        } else {
+                                          setState(() {
+                                            _selectedCurrPanchayat = v;
+                                            _selectedCurrVillage = null;
+                                            _currVillages = [];
+                                          });
+                                          _manualCurrPanchayatController.clear();
+                                          if (v != null) _fetchCurrVillages(v);
+                                        }
+                                      }),
+                                      if (_selectedCurrPanchayat == 'Others') ...[
+                                        const SizedBox(height: 12),
+                                        _buildInputField('Enter Panchayat Name *', _manualCurrPanchayatController, maxLength: 100),
+                                      ],
+                                    ],
+                                  ),
                                 ]),
                                 _buildResponsiveRow(isMobile, [
-                                  _buildDropdownField('Village Name *', _currVillages, _selectedCurrVillage, (v) => setState(() => _selectedCurrVillage = v)),
+                                  Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      _buildDropdownField('Village Name *', _withOthers(_currVillages), _selectedCurrVillage, (v) {
+                                        setState(() {
+                                          _selectedCurrVillage = v;
+                                          if (v != 'Others') _manualCurrVillageController.clear();
+                                        });
+                                      }),
+                                      if (_selectedCurrVillage == 'Others') ...[
+                                        const SizedBox(height: 12),
+                                        _buildInputField('Enter Village Name *', _manualCurrVillageController, maxLength: 100),
+                                      ],
+                                    ],
+                                  ),
                                   _buildInputField('Door No & Street Name *', _currStreetController, hint: 'e.g. 1/4, Nehru Street', maxLength: 254),
                                   _buildInputField('Pin Code *', _currPinCodeController, keyboardType: TextInputType.number, maxLength: 6),
                                 ]),
@@ -1070,7 +1359,7 @@ class _UpdateFamilyMemberFormState extends State<UpdateFamilyMemberForm> {
                               ],
                             ],
                           ),
-                          _buildInputField('Zip/Postal Code *', _currPinCodeController, keyboardType: TextInputType.number, maxLength: 6),
+                          _buildInputField('Zip/Postal Code *', _currPinCodeController, maxLength: 10),
                         ]),
                         _buildTextArea('Full Address *', _currFullAddressController),
                       ] else if (_selectedCurrentAddressType == 'NRI') ...[
@@ -1138,7 +1427,7 @@ class _UpdateFamilyMemberFormState extends State<UpdateFamilyMemberForm> {
                           ),
                         ]),
                         _buildResponsiveRow(isMobile, [
-                          _buildInputField('Zip/Postal Code *', _currPinCodeController, keyboardType: TextInputType.number, maxLength: 6),
+                          _buildInputField('Zip/Postal Code *', _currPinCodeController, maxLength: 10),
                           if (!isMobile) const SizedBox.shrink(), if (!isMobile) const SizedBox.shrink(),
                         ]),
                         _buildTextArea('Full Address *', _currFullAddressController),
@@ -1177,18 +1466,22 @@ class _UpdateFamilyMemberFormState extends State<UpdateFamilyMemberForm> {
     setState(() {
       _selectedCurrDistrict = _selectedDistrict;
       _currDistricts = List.from(_districts);
+      _manualCurrDistrictController.text = _manualDistrictController.text;
       _selectedCurrTaluk = _selectedTaluk;
       _currTaluks = List.from(_taluks);
+      _manualCurrTalukController.text = _manualTalukController.text;
       _selectedCurrPanchayat = _selectedPanchayat;
       _currPanchayats = List.from(_panchayats);
+      _manualCurrPanchayatController.text = _manualPanchayatController.text;
       _selectedCurrVillage = _selectedVillage;
       _currVillages = List.from(_villages);
+      _manualCurrVillageController.text = _manualVillageController.text;
       _currStreetController.text = _streetController.text;
       _currPinCodeController.text = _pinCodeController.text;
       
-      if (_selectedCurrDistrict != null) _fetchCurrTaluks(_selectedCurrDistrict!);
-      if (_selectedCurrTaluk != null) _fetchCurrPanchayats(_selectedCurrTaluk!);
-      if (_selectedCurrPanchayat != null) _fetchCurrVillages(_selectedCurrPanchayat!);
+      if (_selectedCurrDistrict != null && _selectedCurrDistrict != 'Others') _fetchCurrTaluks(_selectedCurrDistrict!);
+      if (_selectedCurrTaluk != null && _selectedCurrTaluk != 'Others') _fetchCurrPanchayats(_selectedCurrTaluk!);
+      if (_selectedCurrPanchayat != null && _selectedCurrPanchayat != 'Others') _fetchCurrVillages(_selectedCurrPanchayat!);
     });
   }
 
@@ -1270,13 +1563,35 @@ class _UpdateFamilyMemberFormState extends State<UpdateFamilyMemberForm> {
             if (!RegExp(r'[a-zA-Z]').hasMatch(val.trim())) return 'Must contain at least one letter';
           }
           if ((label.toLowerCase().contains('pin code') || label.toLowerCase().contains('zip')) && val.isNotEmpty) {
-            if (!RegExp(r'^[0-9]+$').hasMatch(val)) return 'Only numbers allowed';
-            if (label.toLowerCase().contains('pin code') && val.length != 6) return 'Pin Code must be 6 digits';
-            if (int.tryParse(val) == 0) return 'Invalid PIN code';
-            final bool isTamilNaduPin = identical(controller, _pinCodeController) ||
-                (identical(controller, _currPinCodeController) && _selectedCurrentAddressType == 'Tamil Nadu');
-            if (isTamilNaduPin && !val.startsWith('6')) {
-              return 'Tamil Nadu PIN code must start with 6';
+            if (identical(controller, _currPinCodeController) && _selectedCurrentAddressType == 'NRI') {
+              final effectiveCountry = _selectedCountry == 'Others' ? _manualCountryController.text.trim() : _selectedCountry;
+              final effectiveState = _selectedCurrState == 'Others' ? _manualCurrStateController.text.trim() : _selectedCurrState;
+              final effectiveCity = _selectedCurrCity == 'Others' ? _manualCurrCityController.text.trim() : _selectedCurrCity;
+              final nriErr = PostalCodeValidator.validateNriPostalCode(
+                val,
+                country: effectiveCountry,
+                state: effectiveState,
+                city: effectiveCity,
+              );
+              if (nriErr != null) return nriErr;
+            } else if (identical(controller, _currPinCodeController) && _selectedCurrentAddressType == 'Other State') {
+              final effectiveState = _selectedCurrState == 'Others' ? _manualCurrStateController.text.trim() : _selectedCurrState;
+              final effectiveCity = _selectedCurrCity == 'Others' ? _manualCurrCityController.text.trim() : _selectedCurrCity;
+              final pinErr = PostalCodeValidator.validateIndianPin(
+                val,
+                state: effectiveState,
+                city: effectiveCity,
+              );
+              if (pinErr != null) return pinErr;
+            } else {
+              if (!RegExp(r'^[0-9]+$').hasMatch(val)) return 'Only numbers allowed';
+              if (label.toLowerCase().contains('pin code') && val.length != 6) return 'Pin Code must be 6 digits';
+              if (int.tryParse(val) == 0 || RegExp(r'^(\d)\1{5}$').hasMatch(val)) return 'Invalid PIN code';
+              final bool isTamilNaduPin = identical(controller, _pinCodeController) ||
+                  (identical(controller, _currPinCodeController) && _selectedCurrentAddressType == 'Tamil Nadu');
+              if (isTamilNaduPin && !val.startsWith('6')) {
+                return 'Tamil Nadu PIN code must start with 6';
+              }
             }
           }
           if ((label.contains('Street Name') || label.contains('Full Address')) && val.trim().isNotEmpty) {
@@ -2303,10 +2618,12 @@ class _UpdateFamilyMemberFormState extends State<UpdateFamilyMemberForm> {
       request.fields['alive_status'] = _selectedAliveStatus ?? 'Alive';
       request.fields['valuvu'] = _valuvuController.text.trim();
       request.fields['thottam'] = _thottamController.text.trim();
-      request.fields['kulam'] = _isKulamSelectable ? (_selectedKulam ?? 'Poondurai Kaadai') : 'Poondurai Kaadai';
+      request.fields['kulam'] = _isKulamSelectable
+          ? (_selectedKulam == 'Others' ? _customKulamController.text.trim() : (_selectedKulam ?? 'Poondurai Kaadai'))
+          : 'Poondurai Kaadai';
       request.fields['exist_family_id'] = widget.memberData['Existfamilyid']?.toString() ?? '';
-      request.fields['education'] = _selectedEducation ?? '';
-      request.fields['profession'] = _selectedProfession ?? '';
+      request.fields['education'] = _selectedEducation == 'Others' ? _customEducationController.text.trim() : (_selectedEducation ?? '');
+      request.fields['profession'] = _selectedProfession == 'Others' ? _customProfessionController.text.trim() : (_selectedProfession ?? '');
       final bool canPublish = _selectedProfession == 'Doctor' || _selectedProfession == 'Lawyer';
       final bool isPub = canPublish && _publishOption == 'Yes';
       request.fields['is_profile_published'] = isPub.toString();
@@ -2326,19 +2643,19 @@ class _UpdateFamilyMemberFormState extends State<UpdateFamilyMemberForm> {
         request.fields['husband_name'] = _husbandNameController.text;
         request.fields['husband_dob'] = _husbandDobController.text;
         request.fields['husband_mobile'] = _husbandMobileController.text;
-        request.fields['husband_kulam'] = _selectedHusbandKulam ?? '';
+        request.fields['husband_kulam'] = _selectedHusbandKulam == 'Others' ? _customHusbandKulamController.text.trim() : (_selectedHusbandKulam ?? '');
       }
       if ((_selectedRelationship == 'Brother' || _selectedRelationship == 'Son') && _selectedMarried == 'Yes') {
         request.fields['wife_name'] = _wifeNameController.text.trim();
         request.fields['wife_dob'] = _wifeDobController.text.trim();
         request.fields['wife_phone'] = _wifeMobileController.text.trim();
-        request.fields['wife_kulam'] = _selectedWifeKulam ?? '';
+        request.fields['wife_kulam'] = _selectedWifeKulam == 'Others' ? _customWifeKulamController.text.trim() : (_selectedWifeKulam ?? '');
       }
       
-      request.fields['district'] = _selectedDistrict ?? '';
-      request.fields['taluk'] = _selectedTaluk ?? '';
-      request.fields['panchayat'] = _selectedPanchayat ?? '';
-      request.fields['village'] = _selectedVillage ?? '';
+      request.fields['district'] = _selectedDistrict == 'Others' ? _manualDistrictController.text.trim() : (_selectedDistrict ?? '');
+      request.fields['taluk'] = _selectedTaluk == 'Others' ? _manualTalukController.text.trim() : (_selectedTaluk ?? '');
+      request.fields['panchayat'] = _selectedPanchayat == 'Others' ? _manualPanchayatController.text.trim() : (_selectedPanchayat ?? '');
+      request.fields['village'] = _selectedVillage == 'Others' ? _manualVillageController.text.trim() : (_selectedVillage ?? '');
       // Split native street by comma
       String fullStreet = _streetController.text.trim();
       String doorNo = '';
@@ -2359,10 +2676,10 @@ class _UpdateFamilyMemberFormState extends State<UpdateFamilyMemberForm> {
           ? ''
           : (_selectedCurrentAddressType == 'Other State'
               ? (_selectedCurrCity == 'Others' ? _manualCurrCityController.text.trim() : (_selectedCurrCity ?? ''))
-              : (_selectedCurrDistrict ?? ''));
-      request.fields['cur_taluk'] = isNRI ? '' : (_selectedCurrTaluk ?? '');
-      request.fields['cur_panchayat'] = isNRI ? '' : (_selectedCurrPanchayat ?? '');
-      request.fields['cur_village'] = isNRI ? '' : (_selectedCurrVillage ?? '');
+              : (_selectedCurrDistrict == 'Others' ? _manualCurrDistrictController.text.trim() : (_selectedCurrDistrict ?? '')));
+      request.fields['cur_taluk'] = isNRI ? '' : (_selectedCurrTaluk == 'Others' ? _manualCurrTalukController.text.trim() : (_selectedCurrTaluk ?? ''));
+      request.fields['cur_panchayat'] = isNRI ? '' : (_selectedCurrPanchayat == 'Others' ? _manualCurrPanchayatController.text.trim() : (_selectedCurrPanchayat ?? ''));
+      request.fields['cur_village'] = isNRI ? '' : (_selectedCurrVillage == 'Others' ? _manualCurrVillageController.text.trim() : (_selectedCurrVillage ?? ''));
       
       // Split current street by comma
       String fullCurStreet = _currStreetController.text.trim();
@@ -2507,6 +2824,19 @@ class _UpdateFamilyMemberFormState extends State<UpdateFamilyMemberForm> {
     _manualCountryController.dispose();
     _manualCurrStateController.dispose();
     _manualCurrCityController.dispose();
+    _manualDistrictController.dispose();
+    _manualTalukController.dispose();
+    _manualPanchayatController.dispose();
+    _manualVillageController.dispose();
+    _manualCurrDistrictController.dispose();
+    _manualCurrTalukController.dispose();
+    _manualCurrPanchayatController.dispose();
+    _manualCurrVillageController.dispose();
+    _customKulamController.dispose();
+    _customHusbandKulamController.dispose();
+    _customWifeKulamController.dispose();
+    _customEducationController.dispose();
+    _customProfessionController.dispose();
     _specializationController.dispose();
     _qualificationsController.dispose();
     _workplaceController.dispose();
