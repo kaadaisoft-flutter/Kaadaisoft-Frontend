@@ -18,6 +18,7 @@ import 'custom_phone_field.dart';
 import '../../utils/api_config.dart';
 import '../../utils/download_helper.dart';
 import '../../utils/postal_code_validator.dart';
+import '../../utils/web_camera.dart';
 import '../../services/geo_data_service.dart';
 import '../../l10n/app_localizations.dart';
 
@@ -938,6 +939,7 @@ class _RegistrationFormState extends State<RegistrationForm> {
       final response = await http.Response.fromStream(streamedResponse);
 
       if (response.statusCode == 200) {
+        WebCameraController.stopAllActiveCameras();
         final data = jsonDecode(response.body);
         if (mounted) {
           showStatusDialog(
@@ -1140,25 +1142,14 @@ class _RegistrationFormState extends State<RegistrationForm> {
                                 final mapped = _getProfessionForEducation(v);
                                 if (mapped != null) {
                                   _selectedProfession = mapped;
-                                  if (_selectedProfession == 'Doctor' || _selectedProfession == 'Lawyer') {
-                                    _publishOption = null;
-                                    _isProfilePublished = false;
-                                  } else {
-                                    _isProfilePublished = false;
-                                    _publishOption = null;
-                                  }
+                                  _professionController.clear();
+                                  _publishOption = null;
+                                  _isProfilePublished = false;
                                 } else {
-                                  final isMedical = ['MBBS', 'BDS', 'MD', 'MS', 'MDS'].contains(v?.trim());
-                                  final isLaw = ['LLB', 'LLM'].contains(v?.trim());
-                                  if (_selectedProfession == 'Doctor' && !isMedical) {
-                                    _selectedProfession = null;
-                                    _isProfilePublished = false;
-                                    _publishOption = null;
-                                  } else if (_selectedProfession == 'Lawyer' && !isLaw) {
-                                    _selectedProfession = null;
-                                    _isProfilePublished = false;
-                                    _publishOption = null;
-                                  }
+                                  _selectedProfession = null;
+                                  _professionController.clear();
+                                  _isProfilePublished = false;
+                                  _publishOption = null;
                                 }
                                 if (v != null) {
                                   if (_qualificationsController.text.trim().isEmpty || _educations.contains(_qualificationsController.text.trim())) {
@@ -2359,7 +2350,13 @@ class _RegistrationFormState extends State<RegistrationForm> {
               if (!RegExp(r'^[a-zA-Z\s\.]+$').hasMatch(val.trim())) return 'Only letters, spaces, and dots allowed';
               if (!RegExp(r'[a-zA-Z]').hasMatch(val.trim())) return 'Must contain at least one letter';
             }
-            if ((label.contains('Education') || label.contains('Profession') || label.contains('District') || label.contains('Taluk') || label.contains('Panchayat') || label.contains('Village')) && val.trim().isNotEmpty) {
+            if ((label.contains('Education') || label.contains('Profession')) && val.trim().isNotEmpty) {
+              final t = val.trim();
+              if (t.length < 2) return 'Must be at least 2 characters';
+              if (!RegExp(r'[a-zA-Z]').hasMatch(t)) return 'Must contain at least one letter (cannot be only numbers or symbols)';
+              if (!RegExp(r'^[a-zA-Z0-9\s\.\-\/\(\)&,]+$').hasMatch(t)) return 'Only letters, spaces, and standard punctuation (., -, /, &) allowed';
+            }
+            if ((label.contains('District') || label.contains('Taluk') || label.contains('Panchayat') || label.contains('Village')) && val.trim().isNotEmpty) {
               if (val.trim().length < 2) return 'Must be at least 2 characters';
               if (!RegExp(r'[a-zA-Z]').hasMatch(val.trim())) return 'Must contain at least one letter';
             }
@@ -2405,6 +2402,7 @@ class _RegistrationFormState extends State<RegistrationForm> {
           decoration: InputDecoration(
             hintText: hint ?? '',
             counterText: "", // Hide character counter
+            errorMaxLines: 3,
             hintStyle: const TextStyle(fontSize: 13, color: Colors.grey),
             fillColor: Colors.white.withOpacity(0.9),
             filled: true,
@@ -3387,6 +3385,7 @@ class _RegistrationFormState extends State<RegistrationForm> {
 
   @override
   void dispose() {
+    WebCameraController.stopAllActiveCameras();
     _nameController.dispose();
     _phoneController.dispose();
     _emailController.dispose();

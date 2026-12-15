@@ -871,22 +871,16 @@ class _UpdateFamilyMemberFormState extends State<UpdateFamilyMemberForm> {
                                 final mapped = _getProfessionForEducation(v);
                                 if (mapped != null) {
                                   _selectedProfession = mapped;
+                                  _customProfessionController.clear();
                                   if (_selectedProfession != 'Doctor' && _selectedProfession != 'Lawyer') {
                                     _isProfilePublished = false;
                                     _publishOption = 'No';
                                   }
                                 } else {
-                                  final isMedical = ['MBBS', 'BDS', 'MD', 'MS', 'MDS'].contains(v?.trim());
-                                  final isLaw = ['LLB', 'LLM'].contains(v?.trim());
-                                  if (_selectedProfession == 'Doctor' && !isMedical) {
-                                    _selectedProfession = null;
-                                    _isProfilePublished = false;
-                                    _publishOption = 'No';
-                                  } else if (_selectedProfession == 'Lawyer' && !isLaw) {
-                                    _selectedProfession = null;
-                                    _isProfilePublished = false;
-                                    _publishOption = 'No';
-                                  }
+                                  _selectedProfession = null;
+                                  _customProfessionController.clear();
+                                  _isProfilePublished = false;
+                                  _publishOption = 'No';
                                 }
                                 if (v != null && v != 'Others') {
                                   if (_qualificationsController.text.trim().isEmpty || _educations.contains(_qualificationsController.text.trim())) {
@@ -1599,8 +1593,16 @@ class _UpdateFamilyMemberFormState extends State<UpdateFamilyMemberForm> {
             if (RegExp(r'^[^a-zA-Z0-9]+$').hasMatch(val.trim())) return 'Please enter a valid address';
             if (!RegExp(r'[a-zA-Z]').hasMatch(val.trim())) return 'Must contain at least one letter';
           }
+          if ((label.contains('Education') || label.contains('Profession')) && val.trim().isNotEmpty) {
+            final t = val.trim();
+            if (t.length < 2) return 'Must be at least 2 characters';
+            if (!RegExp(r'[a-zA-Z]').hasMatch(t)) return 'Must contain at least one letter (cannot be only numbers or symbols)';
+            if (!RegExp(r'^[a-zA-Z0-9\s\.\-\/\(\)&,]+$').hasMatch(t)) return 'Only letters, spaces, and standard punctuation (., -, /, &) allowed';
+          }
           if ((label.contains('Manual') || label.contains('Enter')) && val.trim().isNotEmpty) {
-            if (RegExp(r'^[^a-zA-Z0-9]+$').hasMatch(val.trim())) return 'Please enter a valid name';
+            if (RegExp(r'^[^a-zA-Z0-9]+$').hasMatch(val.trim()) || !RegExp(r'[a-zA-Z]').hasMatch(val.trim())) {
+              return 'Please enter a valid name';
+            }
           }
           return (label.contains('*') && val.isEmpty) ? 'Required' : null;
         }),
@@ -1613,6 +1615,7 @@ class _UpdateFamilyMemberFormState extends State<UpdateFamilyMemberForm> {
           enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: const BorderSide(color: borderColor)),
           focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: const BorderSide(color: mediumBrown)),
           counterText: "",
+          errorMaxLines: 3,
         ),
       ),
     ]);

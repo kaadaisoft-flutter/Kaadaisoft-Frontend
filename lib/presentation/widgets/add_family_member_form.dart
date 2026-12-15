@@ -890,14 +890,10 @@ class AddFamilyMemberFormState extends State<AddFamilyMemberForm> {
                                   final mapped = _getProfessionForEducation(v);
                                   if (mapped != null) {
                                     _selectedProfession = mapped;
+                                    _professionController.clear();
                                   } else {
-                                    final isMedical = ['MBBS', 'BDS', 'MD', 'MS', 'MDS'].contains(v?.trim());
-                                    final isLaw = ['LLB', 'LLM'].contains(v?.trim());
-                                    if (_selectedProfession == 'Doctor' && !isMedical) {
-                                      _selectedProfession = null;
-                                    } else if (_selectedProfession == 'Lawyer' && !isLaw) {
-                                      _selectedProfession = null;
-                                    }
+                                    _selectedProfession = null;
+                                    _professionController.clear();
                                   }
                                 });
                               }),
@@ -1511,6 +1507,12 @@ class AddFamilyMemberFormState extends State<AddFamilyMemberForm> {
               if (val.trim().isNotEmpty && !RegExp(r'^[a-zA-Z\s\.]+$').hasMatch(val.trim())) return 'Only letters, spaces, and dots allowed';
               if (val.trim().isNotEmpty && !RegExp(r'[a-zA-Z]').hasMatch(val.trim())) return 'Name must contain at least one letter';
             }
+            if ((label.contains('Education') || label.contains('Profession')) && val.trim().isNotEmpty) {
+              final t = val.trim();
+              if (t.length < 2) return 'Must be at least 2 characters';
+              if (!RegExp(r'[a-zA-Z]').hasMatch(t)) return 'Must contain at least one letter (cannot be only numbers or symbols)';
+              if (!RegExp(r'^[a-zA-Z0-9\s\.\-\/\(\)&,]+$').hasMatch(t)) return 'Only letters, spaces, and standard punctuation (., -, /, &) allowed';
+            }
             if ((label.contains('Street Name') || label.contains('Full Address')) && val.trim().isNotEmpty) {
               if (val.trim().length < 4) return 'Address is too short';
               if (RegExp(r'^[^a-zA-Z0-9]+$').hasMatch(val.trim())) return 'Please enter a valid address';
@@ -1557,6 +1559,7 @@ class AddFamilyMemberFormState extends State<AddFamilyMemberForm> {
             enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: const BorderSide(color: borderColor)),
             focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: const BorderSide(color: mediumBrown)),
             counterText: "",
+            errorMaxLines: 3,
           ),
         ),
       ],

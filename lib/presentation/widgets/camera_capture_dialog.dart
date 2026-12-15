@@ -15,7 +15,9 @@ class CameraCaptureDialog extends StatefulWidget {
       context: context,
       barrierDismissible: true,
       builder: (context) => CameraCaptureDialog(title: title),
-    );
+    ).whenComplete(() {
+      WebCameraController.stopAllActiveCameras();
+    });
   }
 
   @override
@@ -40,6 +42,7 @@ class _CameraCaptureDialogState extends State<CameraCaptureDialog> {
   @override
   void dispose() {
     _cameraController.dispose();
+    WebCameraController.stopAllActiveCameras();
     super.dispose();
   }
 
@@ -57,6 +60,8 @@ class _CameraCaptureDialogState extends State<CameraCaptureDialog> {
     try {
       final xFile = await _cameraController.capturePhoto();
       if (mounted && xFile != null) {
+        _cameraController.dispose();
+        WebCameraController.stopAllActiveCameras();
         Navigator.of(context).pop(xFile);
         return;
       }
@@ -73,7 +78,12 @@ class _CameraCaptureDialogState extends State<CameraCaptureDialog> {
     final media = MediaQuery.of(context);
     final isCompact = media.size.width < 600;
 
-    return Dialog(
+    return PopScope(
+      onPopInvokedWithResult: (_, __) {
+        _cameraController.dispose();
+        WebCameraController.stopAllActiveCameras();
+      },
+      child: Dialog(
       backgroundColor: Colors.transparent,
       insetPadding: EdgeInsets.symmetric(
         horizontal: isCompact ? 16 : 32,
@@ -124,7 +134,11 @@ class _CameraCaptureDialogState extends State<CameraCaptureDialog> {
                   ),
                   IconButton(
                     icon: const Icon(Icons.close, color: Colors.white70, size: 22),
-                    onPressed: () => Navigator.of(context).pop(null),
+                    onPressed: () {
+                      _cameraController.dispose();
+                      WebCameraController.stopAllActiveCameras();
+                      Navigator.of(context).pop(null);
+                    },
                   ),
                 ],
               ),
@@ -244,6 +258,7 @@ class _CameraCaptureDialogState extends State<CameraCaptureDialog> {
           ],
         ),
       ),
+    ),
     );
   }
 }

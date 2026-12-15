@@ -8,10 +8,14 @@ import 'package:cross_file/cross_file.dart';
 
 class WebCameraController {
   static int _viewCounter = 0;
+  static final Set<html.MediaStream> _activeStreams = <html.MediaStream>{};
+  static final Set<html.VideoElement> _activeVideos = <html.VideoElement>{};
 
   html.VideoElement? _videoElement;
   html.MediaStream? _stream;
   late final String _viewType;
+  bool _isDisposed = false;
+  int _initToken = 0;
 
   bool isReady = false;
   bool isFrontCamera = true;
@@ -27,6 +31,7 @@ class WebCameraController {
       ..style.width = '100%'
       ..style.height = '100%'
       ..style.objectFit = 'cover';
+    _activeVideos.add(_videoElement!);
 
     ui_web.platformViewRegistry.registerViewFactory(
       _viewType,
@@ -35,23 +40,25 @@ class WebCameraController {
   }
 
   Future<void> initialize({bool frontCamera = true, required VoidCallback onUpdate}) async {
+    final int token = ++_initToken;
     isFrontCamera = frontCamera;
     isReady = false;
     errorMessage = null;
-    onUpdate();
+    if (!_isDisposed) onUpdate();
 
     _stopStream();
 
     final mediaDevices = html.window.navigator.mediaDevices;
     if (mediaDevices == null) {
       errorMessage = 'Camera API not supported in this browser.';
-      onUpdate();
+      if (!_isDisposed) onUpdate();
       return;
     }
 
     try {
+      html.MediaStream acquiredStream;
       try {
-        _stream = await mediaDevices.getUserMedia({
+        acquiredStream = await mediaDevices.getUserMedia({
           'video': {
             'facingMode': frontCamera ? 'user' : 'environment',
             'width': {'ideal': 1280},
@@ -61,22 +68,35 @@ class WebCameraController {
         });
       } catch (_) {
         // Fallback for desktop webcams that do not accept facingMode constraints
-        _stream = await mediaDevices.getUserMedia({
+        acquiredStream = await mediaDevices.getUserMedia({
           'video': true,
           'audio': false,
         });
       }
 
+      _activeStreams.add(acquiredStream);
+      if (_isDisposed || token != _initToken) {
+        _stopSpecificStream(acquiredStream);
+        return;
+      }
+
+      _stream = acquiredStream;
       if (_videoElement != null && _stream != null) {
         _videoElement!.style.transform = isFrontCamera ? 'scaleX(-1)' : 'none';
         _videoElement!.srcObject = _stream;
         await _videoElement!.play();
+        if (_isDisposed || token != _initToken) {
+          _stopStream();
+          return;
+        }
         isReady = true;
       }
     } catch (e) {
       errorMessage = e.toString();
     }
-    onUpdate();
+    if (!_isDisposed && token == _initToken) {
+      onUpdate();
+    }
   }
 
   Future<void> switchCamera({required VoidCallback onUpdate}) async {
@@ -117,17 +137,74 @@ class WebCameraController {
     return HtmlElementView(viewType: _viewType);
   }
 
-  void _stopStream() {
+  static void _stopSpecificStream(html.MediaStream? stream) {
+    if (stream == null) return;
     try {
-      _stream?.getTracks().forEach((track) => track.stop());
+      for (final track in stream.getTracks().toList()) {
+        track.enabled = false;
+        track.stop();
+        try {
+          stream.removeTrack(track);
+        } catch (_) {}
+      }
+    } catch (_) {}
+    _activeStreams.remove(stream);
+  }
+
+  static void _detachVideoElement(html.VideoElement? video) {
+    if (video == null) return;
+    try {
+      final srcObj = video.srcObject;
+      if (srcObj is html.MediaStream) {
+        _stopSpecificStream(srcObj);
+      }
+      video.pause();
+      video.srcObject = null;
+      video.removeAttribute('src');
+      video.load();
+      video.remove();
+    } catch (_) {}
+    _activeVideos.remove(video);
+  }
+
+  static void stopAllActiveCameras() {
+    for (final stream in _activeStreams.toList()) {
+      _stopSpecificStream(stream);
+    }
+    _activeStreams.clear();
+    for (final video in _activeVideos.toList()) {
+      _detachVideoElement(video);
+    }
+    _activeVideos.clear();
+    try {
+      final videos = html.document.querySelectorAll('video');
+      for (final node in videos) {
+        if (node is html.VideoElement) {
+          _detachVideoElement(node);
+        }
+      }
+    } catch (_) {}
+  }
+
+  void _stopStream() {
+    isReady = false;
+    try {
+      _stopSpecificStream(_stream);
       _stream = null;
       if (_videoElement != null) {
+        _videoElement!.pause();
         _videoElement!.srcObject = null;
+        _videoElement!.removeAttribute('src');
+        _videoElement!.load();
       }
     } catch (_) {}
   }
 
   void dispose() {
+    _isDisposed = true;
+    _initToken++;
     _stopStream();
+    _detachVideoElement(_videoElement);
+    _videoElement = null;
   }
 }

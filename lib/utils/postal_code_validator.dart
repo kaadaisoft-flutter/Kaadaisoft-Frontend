@@ -121,6 +121,10 @@ class PostalCodeValidator {
     final z = zip.trim();
     if (z.isEmpty) return null;
 
+    if (!RegExp(r'\d').hasMatch(z)) {
+      return 'Postal / PIN code must contain numbers';
+    }
+
     if (RegExp(r'^(\d)\1{3,}$').hasMatch(z) || _dummyNumericCodes.contains(z)) {
       return 'Invalid postal / PIN code';
     }

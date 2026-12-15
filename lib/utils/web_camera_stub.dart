@@ -14,5 +14,7 @@ class WebCameraController {
 
   Widget buildPreview() => const SizedBox.shrink();
 
+  static void stopAllActiveCameras() {}
+
   void dispose() {}
 }

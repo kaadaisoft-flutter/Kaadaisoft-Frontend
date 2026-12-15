@@ -2318,6 +2318,7 @@ class _UpdateDetailsContentState extends State<UpdateDetailsContent> {
                     if (mapped != null) {
 
                       _profession = mapped;
+                      _professionCtrl.clear();
 
                       if (_profession != 'Doctor' && _profession != 'Lawyer') {
 
@@ -2329,27 +2330,10 @@ class _UpdateDetailsContentState extends State<UpdateDetailsContent> {
 
                     } else {
 
-                      final isMedical = ['MBBS', 'BDS', 'MD', 'MS', 'MDS'].contains(v?.trim());
-
-                      final isLaw = ['LLB', 'LLM'].contains(v?.trim());
-
-                      if (_profession == 'Doctor' && !isMedical) {
-
-                        _profession = null;
-
-                        _isProfilePublished = false;
-
-                        _publishOption = 'No';
-
-                      } else if (_profession == 'Lawyer' && !isLaw) {
-
-                        _profession = null;
-
-                        _isProfilePublished = false;
-
-                        _publishOption = 'No';
-
-                      }
+                      _profession = null;
+                      _professionCtrl.clear();
+                      _isProfilePublished = false;
+                      _publishOption = 'No';
 
                     }
 
@@ -4264,7 +4248,7 @@ class _UpdateDetailsContentState extends State<UpdateDetailsContent> {
 
           errorStyle: TextStyle(color: Colors.red.shade700, fontSize: 12),
 
-          errorMaxLines: 2,
+          errorMaxLines: 3,
 
           filled: true, fillColor: Colors.white,
 
@@ -4304,6 +4288,13 @@ class _UpdateDetailsContentState extends State<UpdateDetailsContent> {
             if (!RegExp(r'^[a-zA-Z\s\.]+$').hasMatch(val.trim())) return 'Only letters, spaces, and dots allowed';
             if (!RegExp(r'[a-zA-Z]').hasMatch(val.trim())) return 'Must contain at least one letter';
 
+          }
+
+          if ((label.contains('Education') || label.contains('Profession')) && val.trim().isNotEmpty) {
+            final t = val.trim();
+            if (t.length < 2) return 'Must be at least 2 characters';
+            if (!RegExp(r'[a-zA-Z]').hasMatch(t)) return 'Must contain at least one letter (cannot be only numbers or symbols)';
+            if (!RegExp(r'^[a-zA-Z0-9\s\.\-\/\(\)&,]+$').hasMatch(t)) return 'Only letters, spaces, and standard punctuation (., -, /, &) allowed';
           }
 
           if ((label.contains('Street Name') || label.contains('Full Address')) && val.trim().isNotEmpty) {
