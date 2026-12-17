@@ -6,6 +6,7 @@ import '../widgets/loading_spinner.dart';
 import '../widgets/custom_dialog.dart';
 import '../widgets/image_load_state.dart';
 import '../../utils/api_config.dart';
+import '../../services/session_manager.dart';
 import 'update_details_content.dart';
 import 'package:intl/intl.dart';
 
@@ -30,6 +31,12 @@ class _MemberDetailsContentState extends State<MemberDetailsContent> {
   List<dynamic> _familyMembers = [];
   bool _isLoading = true;
   String? _error;
+  bool _isManagerViewer = false;
+  int _viewerRole = 1;
+  int? _viewerUserId;
+  Map<String, dynamic>? _activityAddedBy;
+  Map<String, dynamic>? _activityLastEditedBy;
+  List<Map<String, dynamic>> _activityHistory = [];
 
   @override
   void initState() {
@@ -40,11 +47,36 @@ class _MemberDetailsContentState extends State<MemberDetailsContent> {
   Future<void> _fetchFullDetails() async {
     setState(() => _isLoading = true);
     try {
+      final actor = await SessionManager.getCurrentActor();
+      final isMgr = actor.userRole == 1 || actor.userRole == 4;
+      _viewerRole = actor.userRole ?? 1;
+      _viewerUserId = actor.userId;
+
       // 1. Fetch Basic Details
       final userRes = await http.get(Uri.parse('${ApiConfig.baseUrl}/api/user-details/${widget.numericId}'));
       
       // 2. Fetch Family Members
       final familyRes = await http.get(Uri.parse('${ApiConfig.baseUrl}/api/family-members/${widget.numericId}'));
+
+      Map<String, dynamic>? addedBy;
+      Map<String, dynamic>? lastEditedBy;
+      List<Map<String, dynamic>> history = [];
+      if (isMgr) {
+        try {
+          final logRes = await http.get(Uri.parse('${ApiConfig.baseUrl}/api/member-activity-logs/${widget.numericId}'));
+          if (logRes.statusCode == 200) {
+            final logBody = jsonDecode(logRes.body);
+            if (logBody['added_by'] is Map) {
+              addedBy = Map<String, dynamic>.from(logBody['added_by'] as Map);
+            }
+            if (logBody['last_edited_by'] is Map) {
+              lastEditedBy = Map<String, dynamic>.from(logBody['last_edited_by'] as Map);
+            }
+            final rawHist = (logBody['history'] as List?) ?? [];
+            history = rawHist.map((e) => Map<String, dynamic>.from(e as Map)).toList();
+          }
+        } catch (_) {}
+      }
 
       if (userRes.statusCode == 200 && familyRes.statusCode == 200) {
         final userData = jsonDecode(userRes.body)['data'];
@@ -53,6 +85,10 @@ class _MemberDetailsContentState extends State<MemberDetailsContent> {
         setState(() {
           _userData = userData;
           _familyMembers = familyData;
+          _isManagerViewer = isMgr;
+          _activityAddedBy = addedBy;
+          _activityLastEditedBy = lastEditedBy;
+          _activityHistory = history;
           _isLoading = false;
         });
       } else {
@@ -301,7 +337,8 @@ class _MemberDetailsContentState extends State<MemberDetailsContent> {
           constraints: BoxConstraints(maxHeight: MediaQuery.of(context).size.height * 0.9),
           child: UpdateDetailsContent(
             userId: widget.numericId,
-            userRole: 1, // Manager/Admin role
+            userRole: _viewerRole,
+            requesterId: _viewerUserId,
             userData: _userData!,
             title: 'Update Member Details: ',
             onBack: () {
@@ -395,6 +432,177 @@ class _MemberDetailsContentState extends State<MemberDetailsContent> {
           ),
           const SizedBox(height: 16),
           _buildFamilyTable(isTamil, isMobile),
+          if (_isManagerViewer) ...[
+            const SizedBox(height: 32),
+            _buildActivityTrackingCard(),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildActivityTrackingCard() {
+    String formatActorSummary(Map<String, dynamic>? item, String emptyText) {
+      if (item == null) return emptyText;
+      final actorName = (item['actor_name'] ?? item['actor_role_label'] ?? 'Staff').toString();
+      final roleLabel = (item['actor_role_label'] ?? '').toString();
+      final when = _formatDate(item['created_at']?.toString(), false);
+      return '$actorName ($roleLabel) • $when';
+    }
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: Colors.grey.shade200),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Row(
+            children: [
+              Icon(Icons.history, color: Color(0xFF5D1712), size: 22),
+              SizedBox(width: 10),
+              Text(
+                'Manager & Coordinator Activity Tracking',
+                style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Color(0xFF2D1B18)),
+              ),
+            ],
+          ),
+          const SizedBox(height: 14),
+          Wrap(
+            spacing: 16,
+            runSpacing: 10,
+            children: [
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                decoration: BoxDecoration(
+                  color: Colors.green.shade50,
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: Colors.green.shade200),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('Added By', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: Colors.green.shade800)),
+                    const SizedBox(height: 2),
+                    Text(
+                      formatActorSummary(_activityAddedBy, 'Not recorded (self-registered or added before tracking)'),
+                      style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: Color(0xFF1E293B)),
+                    ),
+                  ],
+                ),
+              ),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                decoration: BoxDecoration(
+                  color: Colors.orange.shade50,
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: Colors.orange.shade200),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('Last Edited By', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: Colors.orange.shade800)),
+                    const SizedBox(height: 2),
+                    Text(
+                      formatActorSummary(_activityLastEditedBy, 'No Manager/Coordinator edits recorded yet'),
+                      style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: Color(0xFF1E293B)),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          if (_activityHistory.isNotEmpty) ...[
+            const SizedBox(height: 16),
+            const Divider(height: 1),
+            const SizedBox(height: 12),
+            ..._activityHistory.map((item) {
+              final action = (item['action'] ?? '').toString();
+              final isAdded = action.toLowerCase() == 'added';
+              final actorName = (item['actor_name'] ?? '').toString();
+              final roleLabel = (item['actor_role_label'] ?? '').toString();
+              final summary = (item['summary'] ?? '').toString();
+              final changed = item['changed_fields'] is Map
+                  ? Map<String, dynamic>.from(item['changed_fields'] as Map)
+                  : <String, dynamic>{};
+              return Padding(
+                padding: const EdgeInsets.only(bottom: 10),
+                child: Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFF8FAFC),
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: const Color(0xFFE2E8F0)),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 6,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                            decoration: BoxDecoration(
+                              color: (isAdded ? Colors.green : Colors.orange).withValues(alpha: 0.12),
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            child: Text(
+                              action,
+                              style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.bold,
+                                color: isAdded ? Colors.green.shade800 : Colors.orange.shade800,
+                              ),
+                            ),
+                          ),
+                          Text(
+                            '$actorName ($roleLabel)',
+                            style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: Color(0xFF33201C)),
+                          ),
+                          Text(
+                            '• ${_formatDate(item['created_at']?.toString(), false)}',
+                            style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
+                          ),
+                        ],
+                      ),
+                      if (summary.isNotEmpty) ...[
+                        const SizedBox(height: 4),
+                        Text(summary, style: const TextStyle(fontSize: 12.5, color: Color(0xFF475569))),
+                      ],
+                      if (changed.isNotEmpty) ...[
+                        const SizedBox(height: 8),
+                        Wrap(
+                          spacing: 6,
+                          runSpacing: 6,
+                          children: changed.entries.map((e) {
+                            final diff = e.value is Map ? Map<String, dynamic>.from(e.value as Map) : <String, dynamic>{};
+                            return Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                              decoration: BoxDecoration(
+                                color: Colors.white,
+                                borderRadius: BorderRadius.circular(6),
+                                border: Border.all(color: const Color(0xFFE2E8F0)),
+                              ),
+                              child: Text(
+                                '${e.key}: ${diff['old'] ?? '—'} → ${diff['new'] ?? '—'}',
+                                style: const TextStyle(fontSize: 11.5, color: Color(0xFF33201C)),
+                              ),
+                            );
+                          }).toList(),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              );
+            }),
+          ],
         ],
       ),
     );

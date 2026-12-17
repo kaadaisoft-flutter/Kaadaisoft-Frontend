@@ -6,6 +6,7 @@ import 'package:flutter/services.dart' show FilteringTextInputFormatter, rootBun
 import 'package:http/http.dart' as http;
 import 'dart:convert';
 import 'package:intl_phone_field/countries.dart';
+import 'package:url_launcher/url_launcher.dart';
 import 'package:file_picker/file_picker.dart' as fp_pkg;
 import 'package:image_picker/image_picker.dart' as img_picker;
 import 'package:cross_file/cross_file.dart';
@@ -17,6 +18,8 @@ import 'camera_capture_dialog.dart';
 import '../../utils/api_config.dart';
 import '../../utils/download_helper.dart';
 import '../../utils/postal_code_validator.dart';
+import '../../utils/education_options.dart';
+import '../../services/session_manager.dart';
 import '../../services/geo_data_service.dart';
 import '../../l10n/app_localizations.dart';
 import 'add_family_member_form.dart';
@@ -176,25 +179,25 @@ class _UpdateFamilyMemberFormState extends State<UpdateFamilyMemberForm> {
   // Options
   final List<String> _relationships = ['Head','Grand Father','Grand Mother','Father','Mother','Husband','Wife','Son','Daughter','Son-in-law','Daughter-in-law','Brother','Sister','Other'];
   final List<String> _bloodGroups = ['A+', 'A-', 'B+', 'B-', 'O+', 'O-', 'AB+', 'AB-'];
-  final List<String> _educations = ['SSLC', 'HSC', 'Diploma', 'ITI', 'B.A', 'B.Sc', 'B.Com', 'BBA', 'BCA', 'B.E', 'B.Tech', 'MBBS', 'BDS', 'B.Pharm', 'B.Ed', 'LLB', 'B.Arch', 'M.A', 'M.Sc', 'M.Com', 'MBA', 'MCA', 'M.E', 'M.Tech', 'MD', 'MS', 'MDS', 'M.Pharm', 'M.Ed', 'LLM', 'M.Phil', 'Ph.D', 'Others'];
-  final List<String> _professions = ['Doctor', 'Lawyer', 'Police', 'Teacher / Lecturer', 'Engineer', 'Government Employee', 'Private Employee', 'Student', 'Farmer – Agriculture', 'Textile Mill Worker (Spinning / Weaving)', 'Garment Factory Worker', 'Tailor / Apparel Stitching', 'Garment Pattern Master / Designer', 'Textile Machinery Technician / Mechanic', 'Textile Machinery Sales & Service', 'Powerloom / Auto‑Loom Operator', 'Knitting Machine Operator', 'Truck / Lorry Driver', 'Truck / Lorry Owner‑cum‑Driver', 'Logistics / Transport Staff', 'Fleet Manager', 'Dairy Farmer', 'Poultry Farmer', 'Goat / Sheep Rearing', 'Pump / Motor Technician', 'Pump / Motor Manufacturing Worker', 'Motor Rewinding Technician', 'Machinist / Turner', 'Welder / Fabricator', 'Steel / Aluminium Foundry Worker', 'Mixer‑Grinder Assembly / Service Technician', 'Plastic / Net / Packaging Unit Worker', 'Windmill Maintenance Technician', 'Electrical Line / Maintenance Technician', 'Grocery Shop Staff', 'Medical Shop / Pharmacy Staff', 'Retail Shop / Sales Staff', 'Office Admin / Computer Operator', 'Accountant / Finance Staff', 'Bank / NBFC Staff', 'Hospital Nurse / Lab Tech / Pharmacist', 'Medical Representative', 'IT / Software Employee', 'Home Maker', 'Retired', 'Others'];
+  final List<String> _educations = kEducationOptions;
+  final List<String> _professions = kProfessionOptions;
   final List<String> _kulams = ['Poondurai Kaadai', 'Aanthuvan Kulam', 'Azhagu Kulam', 'Aathe Kulam', 'Aanthai Kulam', 'Aadar Kulam', 'Aavan Kulam', 'Eenjan Kulam', 'Ozukkar Kulam', 'Oothaalar Kulam', 'Kannakkan Kulam', 'Kannan Kulam', 'Kannaanthai Kulam', 'Kaadai Kulam', 'Kaari Kulam', 'Keeran Kulam', 'Kuzhlaayan Kulam', 'Koorai Kulam', 'Koovendhar Kulam', 'Saathanthai Kulam', 'Sellan Kulam', 'Semban Kulam', 'Sembuthan Kulam', 'Senkannan Kulam', 'Senkannier Kulam', 'Sevvaayar Kulam', 'Cheran Kulam', 'Chedan Kulam', 'Dananjayan Kulam', 'Thazhinji Kulam', 'Thooran Kulam', 'Devendran Kulam', 'Thoodar Kulam', 'Neerunniyar Kulam', 'Pavazhalar Kulam', 'Panayan Kulam', 'Pathuman Kulam', 'Payiran Kulam', 'Panagkaadar Kulam', 'Pathariar Kulam', 'Pandiyan Kulam', 'Pillar Kulam', 'Poosan Kulam', 'Poochanthai Kulam', 'Periyan Kulam', 'Perunkudiyaan Kulam', 'Porulaanthai Kulam', 'Ponnar Kulam', 'Maniyan Kulam', 'Mayilar Kulam', 'Maadar Kulam', 'Mutthan Kulam', 'Muzhukathan Kulam', 'Medhi Kulam', 'Vannakkan Kulam', 'Villiyar Kulam', 'Vilayan Kulam', 'Vizhiyar Kulam', 'Venduvan Kulam', 'Vennag Kulam', 'Vellampar Kulam', 'Others'];
 
   String? _getProfessionForEducation(String? edu) {
     if (edu == null) return null;
     final e = edu.trim();
-    if (['MBBS', 'BDS', 'MD', 'MS', 'MDS'].contains(e)) return 'Doctor';
-    if (['LLB', 'LLM'].contains(e)) return 'Lawyer';
-    if (['B.Ed', 'M.Ed'].contains(e)) return 'Teacher / Lecturer';
-    if (['B.E', 'B.Tech', 'M.E', 'M.Tech', 'B.Arch'].contains(e)) return 'Engineer';
-    if (['B.Pharm', 'M.Pharm'].contains(e)) return 'Hospital Nurse / Lab Tech / Pharmacist';
+    if (kMedicalEducations.contains(e)) return 'Doctor';
+    if (kLawEducations.contains(e)) return 'Lawyer';
+    if (kTeachingEducations.contains(e)) return 'Teacher / Lecturer';
+    if (kEngineeringEducations.contains(e)) return 'Engineer';
+    if (kPharmacyNursingEducations.contains(e)) return 'Hospital Nurse / Lab Tech / Pharmacist';
     return null;
   }
 
   List<String> _getFilteredProfessions(String? education) {
     final edu = education?.trim() ?? '';
-    final isMedical = ['MBBS', 'BDS', 'MD', 'MS', 'MDS'].contains(edu);
-    final isLaw = ['LLB', 'LLM'].contains(edu);
+    final isMedical = kMedicalEducations.contains(edu);
+    final isLaw = kLawEducations.contains(edu);
     
     return _professions.where((p) {
       if (p == 'Doctor' && !isMedical) return false;
@@ -1353,7 +1356,7 @@ class _UpdateFamilyMemberFormState extends State<UpdateFamilyMemberForm> {
                               ],
                             ],
                           ),
-                          _buildInputField('Zip/Postal Code *', _currPinCodeController, maxLength: 10),
+                          _buildInputField('Zip/Postal Code *', _currPinCodeController, keyboardType: TextInputType.number, maxLength: 6),
                         ]),
                         _buildTextArea('Full Address *', _currFullAddressController),
                       ] else if (_selectedCurrentAddressType == 'NRI') ...[
@@ -1961,7 +1964,7 @@ class _UpdateFamilyMemberFormState extends State<UpdateFamilyMemberForm> {
           child: const Icon(Icons.picture_as_pdf, color: Colors.red, size: 24),
         );
       } else {
-        String url = existingUrl.startsWith('http') ? existingUrl : '${ApiConfig.baseUrl}/assets/uploads/$cleanName';
+        final url = _buildDocumentUrl(existingUrl);
         previewWidget = ClipRRect(borderRadius: BorderRadius.circular(4), child: Image.network(url, width: 40, height: 40, fit: BoxFit.cover, errorBuilder: (c,e,s) => Icon(Icons.image, size: 28, color: mediumBrown)));
       }
     }
@@ -2176,7 +2179,7 @@ class _UpdateFamilyMemberFormState extends State<UpdateFamilyMemberForm> {
                   message: 'Preview',
                   child: InkWell(
                     borderRadius: BorderRadius.circular(16),
-                    onTap: () => _previewDocumentFile(activeDoc),
+                    onTap: () => _previewDocumentFile(activeDoc, docType: type == 'member_image' ? 'photo' : 'certificate'),
                     child: Container(
                       width: 30,
                       height: 30,
@@ -2195,7 +2198,7 @@ class _UpdateFamilyMemberFormState extends State<UpdateFamilyMemberForm> {
                   message: 'Download',
                   child: InkWell(
                     borderRadius: BorderRadius.circular(16),
-                    onTap: () => _downloadDocumentFile(activeDoc),
+                    onTap: () => _downloadDocumentFile(activeDoc, docType: type == 'member_image' ? 'photo' : 'certificate'),
                     child: Container(
                       width: 30,
                       height: 30,
@@ -2267,26 +2270,112 @@ class _UpdateFamilyMemberFormState extends State<UpdateFamilyMemberForm> {
     return 'application/octet-stream';
   }
 
-  Future<({String name, Uint8List bytes})?> _resolveDocumentBytes(dynamic doc) async {
+  String _buildDocumentUrl(String raw) {
+    final trimmed = raw.trim();
+    if (trimmed.startsWith('data:')) return trimmed;
+    if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) {
+      return Uri.encodeFull(trimmed);
+    }
+    var relPath = trimmed.replaceAll('\\', '/');
+    for (final prefix in ['/assets/uploads/', 'assets/uploads/', '/uploads/', 'uploads/', '/']) {
+      if (relPath.startsWith(prefix)) {
+        relPath = relPath.substring(prefix.length);
+      }
+    }
+    return Uri.encodeFull('${ApiConfig.baseUrl}/assets/uploads/$relPath');
+  }
+
+  List<String> _documentCandidateUrls(String raw, {String? docType}) {
+    final cleanName = raw.split('?').first.split('/').last.split('\\').last.trim();
+    final memberId = (widget.memberData['Id'] ?? widget.memberData['id'] ?? '').toString().trim();
+    final candidates = <String>[
+      _buildDocumentUrl(raw),
+      if (cleanName.isNotEmpty) Uri.encodeFull('${ApiConfig.baseUrl}/assets/uploads/$cleanName'),
+      if (docType != null && memberId.isNotEmpty && memberId != 'null')
+        Uri.encodeFull('${ApiConfig.baseUrl}/api/member-document/$memberId/$docType'),
+      if (cleanName.isNotEmpty &&
+          (ApiConfig.baseUrl.contains('localhost') || ApiConfig.baseUrl.contains('127.0.0.1')))
+        Uri.encodeFull('https://api.kaadaikulam.org/assets/uploads/$cleanName'),
+    ];
+    final unique = <String>[];
+    for (final u in candidates) {
+      if (u.isNotEmpty && !unique.contains(u)) {
+        unique.add(u);
+      }
+    }
+    return unique;
+  }
+
+  Future<({String name, Uint8List bytes})?> _resolveDocumentBytes(dynamic doc, {String? docType}) async {
     if (doc is XFile) {
       final bytes = await doc.readAsBytes();
       return (name: doc.name, bytes: bytes);
     }
-    if (doc is String && doc.isNotEmpty && doc != 'null' && doc != 'No image') {
-      final cleanName = doc.split('?').first.split('/').last.split('\\').last;
-      final url = doc.startsWith('http') ? doc : '${ApiConfig.baseUrl}/assets/uploads/$cleanName';
-      final res = await http.get(Uri.parse(url));
-      if (res.statusCode == 200) {
-        return (name: cleanName, bytes: res.bodyBytes);
+    if (doc is fp_pkg.PlatformFile) {
+      if (doc.bytes != null) {
+        return (name: doc.name, bytes: doc.bytes!);
+      }
+      if (!kIsWeb && doc.path != null) {
+        final bytes = await File(doc.path!).readAsBytes();
+        return (name: doc.name, bytes: bytes);
+      }
+    }
+    if (doc is String) {
+      final trimmed = doc.trim();
+      if (trimmed.isEmpty || trimmed == 'null' || trimmed == 'None' || trimmed == 'No image') {
+        return null;
+      }
+      if (trimmed.startsWith('data:') && trimmed.contains(';base64,')) {
+        try {
+          final parts = trimmed.split(';base64,');
+          final header = parts.first.toLowerCase();
+          final ext = header.contains('pdf')
+              ? 'pdf'
+              : header.contains('png')
+                  ? 'png'
+                  : header.contains('webp')
+                      ? 'webp'
+                      : 'jpg';
+          final decoded = base64Decode(parts.last);
+          final defaultName = docType == 'certificate' ? 'community_certificate.$ext' : 'passport_photo.$ext';
+          return (name: defaultName, bytes: decoded);
+        } catch (_) {
+          return null;
+        }
+      }
+      final cleanName = trimmed.split('?').first.split('/').last.split('\\').last;
+      for (final url in _documentCandidateUrls(trimmed, docType: docType)) {
+        try {
+          final res = await http.get(Uri.parse(url));
+          if (res.statusCode == 200 && res.bodyBytes.isNotEmpty) {
+            return (name: cleanName, bytes: res.bodyBytes);
+          }
+        } catch (_) {}
       }
     }
     return null;
   }
 
-  Future<void> _downloadDocumentFile(dynamic doc) async {
+  Future<void> _downloadDocumentFile(dynamic doc, {String? docType}) async {
     try {
-      final resolved = await _resolveDocumentBytes(doc);
+      final resolved = await _resolveDocumentBytes(doc, docType: docType);
       if (resolved == null) {
+        if (doc is String) {
+          final trimmed = doc.trim();
+          if (trimmed.isNotEmpty && trimmed != 'null' && trimmed != 'None' && trimmed != 'No image') {
+            final cleanName = trimmed.split('?').first.split('/').last.split('\\').last;
+            final memberId = (widget.memberData['Id'] ?? widget.memberData['id'] ?? '').toString().trim();
+            final fallbackUrl = (docType != null && memberId.isNotEmpty && memberId != 'null')
+                ? Uri.encodeFull('${ApiConfig.baseUrl}/api/member-document/$memberId/$docType?download=1')
+                : _documentCandidateUrls(trimmed, docType: docType).first;
+            if (kIsWeb) {
+              downloadUrl(fallbackUrl, cleanName.isNotEmpty ? cleanName : 'document');
+            } else {
+              await launchUrl(Uri.parse(fallbackUrl), mode: LaunchMode.externalApplication);
+            }
+            return;
+          }
+        }
         if (mounted) {
           showStatusDialog(
             context,
@@ -2300,6 +2389,11 @@ class _UpdateFamilyMemberFormState extends State<UpdateFamilyMemberForm> {
       final mimeType = _getMimeType(resolved.name);
       if (kIsWeb) {
         downloadFileBytes(resolved.bytes, resolved.name, mimeType: mimeType);
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('Downloaded ${resolved.name}')),
+          );
+        }
       } else {
         final savePath = await fp_pkg.FilePicker.saveFile(
           dialogTitle: 'Save Document',
@@ -2307,7 +2401,14 @@ class _UpdateFamilyMemberFormState extends State<UpdateFamilyMemberForm> {
           bytes: resolved.bytes,
         );
         if (savePath != null && savePath.isNotEmpty) {
-          await File(savePath).writeAsBytes(resolved.bytes);
+          if (!Platform.isAndroid && !Platform.isIOS && !savePath.startsWith('content://')) {
+            await File(savePath).writeAsBytes(resolved.bytes);
+          }
+          if (mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(content: Text('Saved ${resolved.name} to device')),
+            );
+          }
         }
       }
     } catch (_) {
@@ -2322,10 +2423,19 @@ class _UpdateFamilyMemberFormState extends State<UpdateFamilyMemberForm> {
     }
   }
 
-  Future<void> _previewDocumentFile(dynamic doc) async {
+  Future<void> _previewDocumentFile(dynamic doc, {String? docType}) async {
     try {
-      final resolved = await _resolveDocumentBytes(doc);
-      if (resolved == null) {
+      final resolved = await _resolveDocumentBytes(doc, docType: docType);
+      String? fallbackUrl;
+      String? fallbackName;
+      if (resolved == null && doc is String) {
+        final trimmed = doc.trim();
+        if (trimmed.isNotEmpty && trimmed != 'null' && trimmed != 'None' && trimmed != 'No image') {
+          fallbackName = trimmed.split('?').first.split('/').last.split('\\').last;
+          fallbackUrl = _documentCandidateUrls(trimmed, docType: docType).first;
+        }
+      }
+      if (resolved == null && fallbackUrl == null) {
         if (mounted) {
           showStatusDialog(
             context,
@@ -2336,10 +2446,13 @@ class _UpdateFamilyMemberFormState extends State<UpdateFamilyMemberForm> {
         }
         return;
       }
-      final isPdf = resolved.name.toLowerCase().endsWith('.pdf');
-      final sizeLabel = resolved.bytes.length >= 1024 * 1024
-          ? '${(resolved.bytes.length / (1024 * 1024)).toStringAsFixed(2)} MB'
-          : '${(resolved.bytes.length / 1024).toStringAsFixed(1)} KB';
+      final displayName = resolved?.name ?? fallbackName ?? 'Document';
+      final isPdf = displayName.toLowerCase().endsWith('.pdf');
+      final sizeLabel = resolved == null
+          ? 'Remote Document'
+          : (resolved.bytes.length >= 1024 * 1024
+              ? '${(resolved.bytes.length / (1024 * 1024)).toStringAsFixed(2)} MB'
+              : '${(resolved.bytes.length / 1024).toStringAsFixed(1)} KB');
       if (!mounted) return;
       await showDialog(
         context: context,
@@ -2362,7 +2475,7 @@ class _UpdateFamilyMemberFormState extends State<UpdateFamilyMemberForm> {
                       const SizedBox(width: 10),
                       Expanded(
                         child: Text(
-                          resolved.name,
+                          displayName,
                           style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: mediumBrown),
                           overflow: TextOverflow.ellipsis,
                         ),
@@ -2383,16 +2496,22 @@ class _UpdateFamilyMemberFormState extends State<UpdateFamilyMemberForm> {
                           const Icon(Icons.picture_as_pdf, size: 64, color: Colors.red),
                           const SizedBox(height: 12),
                           Text(
-                            resolved.name,
+                            displayName,
                             style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
                             textAlign: TextAlign.center,
                           ),
                           const SizedBox(height: 6),
                           Text('PDF Document • $sizeLabel', style: TextStyle(fontSize: 13, color: Colors.grey[600])),
-                          if (kIsWeb) ...[
+                          if (kIsWeb || fallbackUrl != null) ...[
                             const SizedBox(height: 18),
                             ElevatedButton.icon(
-                              onPressed: () => openFileBytesInNewTab(resolved.bytes, mimeType: 'application/pdf'),
+                              onPressed: () async {
+                                if (resolved != null && kIsWeb) {
+                                  openFileBytesInNewTab(resolved.bytes, mimeType: 'application/pdf');
+                                } else if (fallbackUrl != null) {
+                                  await launchUrl(Uri.parse(fallbackUrl), mode: LaunchMode.externalApplication);
+                                }
+                              },
                               icon: const Icon(Icons.open_in_new, size: 18),
                               label: const Text('Open PDF'),
                               style: ElevatedButton.styleFrom(
@@ -2414,7 +2533,33 @@ class _UpdateFamilyMemberFormState extends State<UpdateFamilyMemberForm> {
                         child: ClipRRect(
                           borderRadius: BorderRadius.circular(10),
                           child: InteractiveViewer(
-                            child: Image.memory(resolved.bytes, fit: BoxFit.contain),
+                            child: resolved != null
+                                ? Image.memory(resolved.bytes, fit: BoxFit.contain)
+                                : Image.network(
+                                    fallbackUrl!,
+                                    fit: BoxFit.contain,
+                                    loadingBuilder: (context, child, progress) {
+                                      if (progress == null) return child;
+                                      return const SizedBox(
+                                        height: 220,
+                                        child: Center(child: CircularProgressIndicator()),
+                                      );
+                                    },
+                                    errorBuilder: (context, error, stackTrace) => const Padding(
+                                      padding: EdgeInsets.all(24),
+                                      child: Column(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          Icon(Icons.broken_image_outlined, size: 48, color: Colors.grey),
+                                          SizedBox(height: 8),
+                                          Text(
+                                            'Unable to display image preview.',
+                                            style: TextStyle(color: Colors.grey),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
                           ),
                         ),
                       ),
@@ -2424,7 +2569,7 @@ class _UpdateFamilyMemberFormState extends State<UpdateFamilyMemberForm> {
                     mainAxisAlignment: MainAxisAlignment.end,
                     children: [
                       OutlinedButton.icon(
-                        onPressed: () => _downloadDocumentFile(doc),
+                        onPressed: () => _downloadDocumentFile(doc, docType: docType),
                         icon: const Icon(Icons.download_outlined, size: 18),
                         label: const Text('Download'),
                       ),
@@ -2494,8 +2639,8 @@ class _UpdateFamilyMemberFormState extends State<UpdateFamilyMemberForm> {
       }
       setState(() {
         _markChanged();
-        final xfile = kIsWeb 
-            ? (pickedFile.path != null ? XFile(pickedFile.path!, name: pickedFile.name) : XFile.fromData(pickedFile.bytes!, name: pickedFile.name)) 
+        final xfile = kIsWeb
+            ? (pickedFile.bytes != null ? XFile.fromData(pickedFile.bytes!, name: pickedFile.name) : XFile(pickedFile.path!, name: pickedFile.name))
             : XFile(pickedFile.path!, name: pickedFile.name);
         if (type == 'member_image') {
           _memberImage = xfile;
@@ -2641,6 +2786,14 @@ class _UpdateFamilyMemberFormState extends State<UpdateFamilyMemberForm> {
         request.fields['bio_summary'] = _bioSummaryController.text.trim();
       }
       request.fields['relationship'] = _selectedRelationship ?? '';
+      final actor = await SessionManager.getCurrentActor();
+      if (actor.userId != null) {
+        request.fields['actor_id'] = actor.userId.toString();
+      }
+      if (actor.userName != null && actor.userName!.trim().isNotEmpty) {
+        request.fields['actor_name'] = actor.userName!.trim();
+      }
+      request.fields['actor_role'] = (actor.userRole ?? widget.submitterRole).toString();
       
       if (_selectedRelationship == 'Daughter' && _selectedMarried == 'Yes') {
         request.fields['husband_name'] = _husbandNameController.text;

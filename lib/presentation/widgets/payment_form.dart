@@ -40,6 +40,7 @@ class _PaymentFormState extends State<PaymentForm> {
   final _bankNameController = TextEditingController();
   final _refNoController = TextEditingController();
   final _chequeNoController = TextEditingController();
+  final _chequeAmountController = TextEditingController();
   final _upiIdController = TextEditingController();
   final _senderNameController = TextEditingController();
 
@@ -51,6 +52,7 @@ class _PaymentFormState extends State<PaymentForm> {
   final _upiIdFocus = FocusNode();
   final _refNoFocus = FocusNode();
   final _chequeNoFocus = FocusNode();
+  final _chequeAmountFocus = FocusNode();
   final _receiverFocus = FocusNode();
   final _senderNameFocus = FocusNode();
 
@@ -118,6 +120,7 @@ class _PaymentFormState extends State<PaymentForm> {
     _bankNameController.dispose();
     _refNoController.dispose();
     _chequeNoController.dispose();
+    _chequeAmountController.dispose();
     _upiIdController.dispose();
     _otherBankController.dispose();
     _senderNameController.dispose();
@@ -128,6 +131,7 @@ class _PaymentFormState extends State<PaymentForm> {
     _upiIdFocus.dispose();
     _refNoFocus.dispose();
     _chequeNoFocus.dispose();
+    _chequeAmountFocus.dispose();
     _receiverFocus.dispose();
     _senderNameFocus.dispose();
     super.dispose();
@@ -1106,7 +1110,13 @@ class _PaymentFormState extends State<PaymentForm> {
           if (_paymentMethod != null && _paymentMethod != 'Cash') ...[
             const SizedBox(height: 24),
             if (_paymentMethod == 'Bank' || _paymentMethod == 'Cheque') ...[
+              if (_paymentMethod == 'Cheque') ...[
+                _buildChequeBeneficiaryDetailsCard(isMobile),
+                const SizedBox(height: 16),
+              ],
               if (_paymentMethod == 'Bank') ...[
+                _buildBeneficiaryBankDetailsCard(isMobile),
+                const SizedBox(height: 16),
                 Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -1284,27 +1294,83 @@ class _PaymentFormState extends State<PaymentForm> {
                 ),
             ],
 
-            if (_paymentMethod == 'Cheque')
-              Row(
-                children: [
-                  Expanded(
-                    child: _textField(
-                      'Cheque Number *',
-                      _chequeNoController,
-                      focusNode: _chequeNoFocus,
-                      maxLength: 30,
-                      keyboardType: TextInputType.number,
-                      inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                      validator: (v) {
-                        if (v == null || v.trim().isEmpty) return 'Required';
-                        if (v.length > 30) return 'Maximum 30 characters allowed';
-                        if (!RegExp(r'^[0-9]+$').hasMatch(v)) return 'Must contain only digits';
-                        return null;
-                      },
+            if (_paymentMethod == 'Cheque') ...[
+              if (isMobile) ...[
+                _textField(
+                  'Cheque Number *',
+                  _chequeNoController,
+                  focusNode: _chequeNoFocus,
+                  maxLength: 30,
+                  keyboardType: TextInputType.number,
+                  inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                  validator: (v) {
+                    if (v == null || v.trim().isEmpty) return 'Required';
+                    if (v.length > 30) return 'Maximum 30 characters allowed';
+                    if (!RegExp(r'^[0-9]+$').hasMatch(v)) return 'Must contain only digits';
+                    return null;
+                  },
+                ),
+                const SizedBox(height: 16),
+                _textField(
+                  'Cheque Amount (₹) *',
+                  _chequeAmountController,
+                  focusNode: _chequeAmountFocus,
+                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                  inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9.]'))],
+                  validator: (v) {
+                    if (v == null || v.trim().isEmpty) return 'Required';
+                    final chequeAmt = double.tryParse(v.trim());
+                    if (chequeAmt == null || chequeAmt <= 0) return 'Enter a valid cheque amount';
+                    final payAmt = double.tryParse(_amountController.text.trim());
+                    if (payAmt != null && (chequeAmt - payAmt).abs() > 0.009) {
+                      return 'Cheque amount must match Pay Amount (₹${_amountController.text.trim()})';
+                    }
+                    return null;
+                  },
+                ),
+              ] else
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(
+                      child: _textField(
+                        'Cheque Number *',
+                        _chequeNoController,
+                        focusNode: _chequeNoFocus,
+                        maxLength: 30,
+                        keyboardType: TextInputType.number,
+                        inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                        validator: (v) {
+                          if (v == null || v.trim().isEmpty) return 'Required';
+                          if (v.length > 30) return 'Maximum 30 characters allowed';
+                          if (!RegExp(r'^[0-9]+$').hasMatch(v)) return 'Must contain only digits';
+                          return null;
+                        },
+                      ),
                     ),
-                  ),
-                ],
-              ),
+                    const SizedBox(width: 16),
+                    Expanded(
+                      child: _textField(
+                        'Cheque Amount (₹) *',
+                        _chequeAmountController,
+                        focusNode: _chequeAmountFocus,
+                        keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                        inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9.]'))],
+                        validator: (v) {
+                          if (v == null || v.trim().isEmpty) return 'Required';
+                          final chequeAmt = double.tryParse(v.trim());
+                          if (chequeAmt == null || chequeAmt <= 0) return 'Enter a valid cheque amount';
+                          final payAmt = double.tryParse(_amountController.text.trim());
+                          if (payAmt != null && (chequeAmt - payAmt).abs() > 0.009) {
+                            return 'Cheque amount must match Pay Amount (₹${_amountController.text.trim()})';
+                          }
+                          return null;
+                        },
+                      ),
+                    ),
+                  ],
+                ),
+            ],
           ],
           if (_paymentMethod == 'Bank' || _paymentMethod == 'UPI' || _paymentMethod == 'Cheque')
             _buildImagePicker(),
@@ -1843,6 +1909,224 @@ class _PaymentFormState extends State<PaymentForm> {
               confirmCheckbox,
             ],
           ),
+    );
+  }
+
+  Widget _buildBeneficiaryBankDetailsCard(bool isMobile) {
+    return Container(
+      width: double.infinity,
+      padding: EdgeInsets.all(isMobile ? 14 : 16),
+      decoration: BoxDecoration(
+        color: const Color(0xFFFFFBF7),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: const Color(0xFFE6D5C3)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Icon(Icons.account_balance, size: 18, color: Color(0xFF5D1712)),
+              const SizedBox(width: 8),
+              const Expanded(
+                child: Text(
+                  'Beneficiary Bank Details',
+                  style: TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.bold,
+                    color: Color(0xFF5D1712),
+                  ),
+                ),
+              ),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                decoration: BoxDecoration(
+                  color: Colors.green.shade50,
+                  borderRadius: BorderRadius.circular(20),
+                  border: Border.all(color: Colors.green.shade200),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.verified, size: 13, color: Colors.green.shade700),
+                    const SizedBox(width: 4),
+                    Text(
+                      'Verified',
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600,
+                        color: Colors.green.shade700,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          const Text(
+            'Please transfer the payment to the official account below and enter your transaction details.',
+            style: TextStyle(fontSize: 12, color: Color(0xFF64748B)),
+          ),
+          const SizedBox(height: 12),
+          const Divider(height: 1, color: Color(0xFFE6D5C3)),
+          const SizedBox(height: 10),
+          _buildBankDetailRow('Bank Name', 'Indian Overseas Bank (IOB)', isMobile: isMobile),
+          _buildBankDetailRow('Account Holder Name', 'Poondurai Kadaikula Makkal Narpani Mandram', copyable: true, isMobile: isMobile),
+          _buildBankDetailRow('Account Number', '231602000022222', copyable: true, isMobile: isMobile, isMono: true),
+          _buildBankDetailRow('IFSC Code', 'IOBA0002316', copyable: true, isMobile: isMobile, isMono: true),
+          _buildBankDetailRow('UPI ID', 'kadaikulanarpanimandram@iob', copyable: true, isMobile: isMobile, isLast: true),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildChequeBeneficiaryDetailsCard(bool isMobile) {
+    return ValueListenableBuilder<TextEditingValue>(
+      valueListenable: _amountController,
+      builder: (context, amountValue, _) {
+        final rawAmt = amountValue.text.trim();
+        final chequeAmtText = rawAmt.isNotEmpty ? '₹$rawAmt' : 'Enter Pay Amount above';
+        return Container(
+          width: double.infinity,
+          padding: EdgeInsets.all(isMobile ? 14 : 16),
+          decoration: BoxDecoration(
+            color: const Color(0xFFFFFBF7),
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: const Color(0xFFE6D5C3)),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  const Icon(Icons.article_outlined, size: 18, color: Color(0xFF5D1712)),
+                  const SizedBox(width: 8),
+                  const Expanded(
+                    child: Text(
+                      'Beneficiary & Cheque Payable Details',
+                      style: TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.bold,
+                        color: Color(0xFF5D1712),
+                      ),
+                    ),
+                  ),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                    decoration: BoxDecoration(
+                      color: Colors.green.shade50,
+                      borderRadius: BorderRadius.circular(20),
+                      border: Border.all(color: Colors.green.shade200),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(Icons.verified, size: 13, color: Colors.green.shade700),
+                        const SizedBox(width: 4),
+                        Text(
+                          'Verified',
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w600,
+                            color: Colors.green.shade700,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 6),
+              const Text(
+                'Please issue an Account Payee (crossed) cheque in favor of the exact Cheque Payable Name below for your Pay Amount.',
+                style: TextStyle(fontSize: 12, color: Color(0xFF64748B)),
+              ),
+              const SizedBox(height: 12),
+              const Divider(height: 1, color: Color(0xFFE6D5C3)),
+              const SizedBox(height: 10),
+              _buildBankDetailRow('Cheque Payable Name', 'Poondurai Kadaikula Makkal Narpani Mandram', copyable: true, isMobile: isMobile),
+              _buildBankDetailRow('Account Holder Name', 'Poondurai Kadaikula Makkal Narpani Mandram', copyable: true, isMobile: isMobile),
+              _buildBankDetailRow('Bank Name', 'Indian Overseas Bank (IOB)', isMobile: isMobile),
+              _buildBankDetailRow('Account Number', '231602000022222', copyable: true, isMobile: isMobile, isMono: true),
+              _buildBankDetailRow('IFSC Code', 'IOBA0002316', copyable: true, isMobile: isMobile, isMono: true),
+              _buildBankDetailRow('Cheque Amount to Write', chequeAmtText, isMobile: isMobile, isLast: true),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildBankDetailRow(
+    String label,
+    String value, {
+    bool copyable = false,
+    bool isMono = false,
+    bool isLast = false,
+    required bool isMobile,
+  }) {
+    final valueWidget = SelectableText(
+      value,
+      style: TextStyle(
+        fontSize: isMobile ? 13 : 13.5,
+        fontWeight: FontWeight.w600,
+        color: const Color(0xFF1E293B),
+        fontFamily: isMono ? 'monospace' : null,
+      ),
+    );
+
+    final copyButton = copyable
+        ? IconButton(
+            icon: const Icon(Icons.copy_rounded, size: 16, color: Color(0xFF5D1712)),
+            tooltip: 'Copy $label',
+            padding: const EdgeInsets.all(4),
+            constraints: const BoxConstraints(),
+            onPressed: () {
+              Clipboard.setData(ClipboardData(text: value));
+              ScaffoldMessenger.of(context).showSnackBar(
+                SnackBar(
+                  content: Text('$label copied to clipboard'),
+                  duration: const Duration(seconds: 2),
+                ),
+              );
+            },
+          )
+        : null;
+
+    return Padding(
+      padding: EdgeInsets.only(bottom: isLast ? 0 : 8),
+      child: isMobile
+          ? Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  label,
+                  style: const TextStyle(fontSize: 11.5, color: Color(0xFF64748B), fontWeight: FontWeight.w500),
+                ),
+                const SizedBox(height: 2),
+                Row(
+                  children: [
+                    Expanded(child: valueWidget),
+                    if (copyButton != null) copyButton,
+                  ],
+                ),
+              ],
+            )
+          : Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                SizedBox(
+                  width: 155,
+                  child: Text(
+                    label,
+                    style: const TextStyle(fontSize: 12.5, color: Color(0xFF64748B), fontWeight: FontWeight.w500),
+                  ),
+                ),
+                Expanded(child: valueWidget),
+                if (copyButton != null) copyButton,
+              ],
+            ),
     );
   }
 }

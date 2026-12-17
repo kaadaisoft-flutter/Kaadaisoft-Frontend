@@ -18,6 +18,8 @@ import 'custom_phone_field.dart';
 import '../../utils/api_config.dart';
 import '../../utils/download_helper.dart';
 import '../../utils/postal_code_validator.dart';
+import '../../utils/education_options.dart';
+import '../../services/session_manager.dart';
 import '../../utils/web_camera.dart';
 import '../../services/geo_data_service.dart';
 import '../../l10n/app_localizations.dart';
@@ -231,34 +233,25 @@ class _RegistrationFormState extends State<RegistrationForm> {
   }
   bool _showMandatoryErrors = false;
 
-  static const List<String> _educations = [
-    'SSLC', 'HSC', 'Diploma', 'ITI', 'B.A', 'B.Sc', 'B.Com', 'BBA', 'BCA', 'B.E', 'B.Tech',
-    'MBBS', 'BDS', 'B.Pharm', 'B.Ed', 'LLB', 'B.Arch', 'M.A', 'M.Sc', 'M.Com', 'MBA', 'MCA',
-    'M.E', 'M.Tech', 'MD', 'MS', 'MDS', 'M.Pharm', 'M.Ed', 'LLM', 'M.Phil', 'Ph.D', 'Others'
-  ];
+  static const List<String> _educations = kEducationOptions;
 
-  static const List<String> _professions = [
-    'Doctor', 'Lawyer', 'Police', 'Teacher / Lecturer', 'Engineer', 'Government Employee',
-    'Private Employee', 'Student', 'Farmer', 'Textile Mill Worker', 'Garment Factory Worker',
-    'Tailor', 'Pattern Master', 'Textile Machinery Technician', 'Loom Operator', 'Truck Driver',
-    'Dairy Farmer', 'Poultry Farmer', 'Animal Husbandry', 'Pump Technician', 'Electrical Technician',
-    'Grocery Shop Staff', 'IT / Software Employee', 'Home Maker', 'Retired', 'Others'
-  ];
+  static const List<String> _professions = kProfessionOptions;
 
   String? _getProfessionForEducation(String? edu) {
     if (edu == null) return null;
     final e = edu.trim();
-    if (['MBBS', 'BDS', 'MD', 'MS', 'MDS'].contains(e)) return 'Doctor';
-    if (['LLB', 'LLM'].contains(e)) return 'Lawyer';
-    if (['B.Ed', 'M.Ed'].contains(e)) return 'Teacher / Lecturer';
-    if (['B.E', 'B.Tech', 'M.E', 'M.Tech', 'B.Arch'].contains(e)) return 'Engineer';
+    if (kMedicalEducations.contains(e)) return 'Doctor';
+    if (kLawEducations.contains(e)) return 'Lawyer';
+    if (kTeachingEducations.contains(e)) return 'Teacher / Lecturer';
+    if (kEngineeringEducations.contains(e)) return 'Engineer';
+    if (kPharmacyNursingEducations.contains(e)) return 'Hospital Nurse / Lab Tech / Pharmacist';
     return null;
   }
 
   List<String> _getFilteredProfessions(String? education) {
     final edu = education?.trim() ?? '';
-    final isMedical = ['MBBS', 'BDS', 'MD', 'MS', 'MDS'].contains(edu);
-    final isLaw = ['LLB', 'LLM'].contains(edu);
+    final isMedical = kMedicalEducations.contains(edu);
+    final isLaw = kLawEducations.contains(edu);
     
     return _professions.where((p) {
       if (p == 'Doctor' && !isMedical) return false;
@@ -910,6 +903,18 @@ class _RegistrationFormState extends State<RegistrationForm> {
       request.fields['nri_full_address'] = _currFullAddressController.text.trim();
       request.fields['submitter_role'] = (widget.submitterRole ?? 3).toString();
       request.fields['is_privilege'] = _isPrivilege ? 'true' : 'false';
+      final actor = await SessionManager.getCurrentActor();
+      if (actor.userId != null) {
+        request.fields['actor_id'] = actor.userId.toString();
+      }
+      if (actor.userName != null && actor.userName!.trim().isNotEmpty) {
+        request.fields['actor_name'] = actor.userName!.trim();
+      }
+      if (actor.userRole != null) {
+        request.fields['actor_role'] = actor.userRole.toString();
+      } else if (widget.submitterRole != null) {
+        request.fields['actor_role'] = widget.submitterRole.toString();
+      }
 
       // Add files
       if (_memberImage != null) {
@@ -1628,7 +1633,7 @@ class _RegistrationFormState extends State<RegistrationForm> {
                               ],
                             ],
                           ),
-                          _buildInputField('Zip / Postal Code *', _currZipController, isMobile, maxLength: 10, focusNode: _focusNodes['Curr Zip']),
+                          _buildInputField('Zip / Postal Code *', _currZipController, isMobile, keyboardType: TextInputType.number, maxLength: 6, focusNode: _focusNodes['Curr Zip']),
                         ]),
                         _buildTextArea('Full Address (House no, street, area) *', _currFullAddressController, isMobile, focusNode: _focusNodes['Curr Full Address']),
                       ] else if (_selectedCurrentAddressType == 'NRI') ...[
@@ -2992,6 +2997,11 @@ class _RegistrationFormState extends State<RegistrationForm> {
       final mimeType = _getMimeType(file.name);
       if (kIsWeb) {
         downloadFileBytes(bytes, file.name, mimeType: mimeType);
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('Downloaded ${file.name}')),
+          );
+        }
       } else {
         final savePath = await fp_pkg.FilePicker.saveFile(
           dialogTitle: 'Save Document',
@@ -2999,8 +3009,15 @@ class _RegistrationFormState extends State<RegistrationForm> {
           bytes: bytes,
         );
         if (savePath != null && savePath.isNotEmpty) {
-          final outFile = File(savePath);
-          await outFile.writeAsBytes(bytes);
+          if (!Platform.isAndroid && !Platform.isIOS && !savePath.startsWith('content://')) {
+            final outFile = File(savePath);
+            await outFile.writeAsBytes(bytes);
+          }
+          if (mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(content: Text('Saved ${file.name} to device')),
+            );
+          }
         }
       }
     } catch (e) {

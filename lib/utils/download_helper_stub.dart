@@ -13,6 +13,10 @@ void downloadFileBytes(
   print('Download not supported on this platform');
 }
 
+void downloadUrl(String url, String filename) {
+  print('Download URL not supported on this platform');
+}
+
 void openFileBytesInNewTab(
   Uint8List bytes, {
   String mimeType = 'application/octet-stream',

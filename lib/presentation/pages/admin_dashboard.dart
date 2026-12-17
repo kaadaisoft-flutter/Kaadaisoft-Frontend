@@ -33,6 +33,7 @@ import '../../utils/web_utils.dart';
 import '../widgets/qr_scanner_dialog.dart';
 import 'attendance_content.dart';
 import 'professionals_content.dart';
+import 'member_activity_log_content.dart';
 
 class AdminDashboard extends StatefulWidget {
   final bool showLoginSuccess;
@@ -83,7 +84,7 @@ class _AdminDashboardState extends State<AdminDashboard> with SingleTickerProvid
       'titleEn': 'Reports & Requests',
       'titleTa': 'அறிக்கைகள் & கோரிக்கைகள்',
       'icon': Icons.assignment_outlined,
-      'items': ['Reports', 'Update Requests'],
+      'items': ['Reports', 'Update Requests', 'Member Activity Log'],
     },
   ];
 
@@ -1178,6 +1179,7 @@ class _AdminDashboardState extends State<AdminDashboard> with SingleTickerProvid
       {'title': 'Attendance', 'icon': Icons.how_to_reg, 'color': const Color(0xFF10B981)},
       {'title': 'Reports', 'icon': Icons.file_copy_outlined, 'color': const Color(0xFFF97316)},
       {'title': 'Update Requests', 'icon': Icons.person_add_alt_1, 'color': const Color(0xFF06B6D4)},
+      {'title': 'Member Activity Log', 'icon': Icons.history, 'color': const Color(0xFF7C3AED)},
       {'title': 'Payment Requests', 'icon': Icons.receipt_long, 'color': const Color(0xFF6366F1)},
       {'title': 'Logout', 'icon': Icons.logout, 'color': Colors.red},
     ];
@@ -1202,6 +1204,7 @@ class _AdminDashboardState extends State<AdminDashboard> with SingleTickerProvid
       return allItems.where((item) => 
         item['title'] != 'Coordinators' && 
         item['title'] != 'Reports' &&
+        item['title'] != 'Member Activity Log' &&
         item['title'] != 'Payment Requests' &&
         (kIsWeb || !_canScanAttendance ? item['title'] != 'Attendance' : true)
       ).toList();
@@ -1570,6 +1573,23 @@ class _AdminDashboardState extends State<AdminDashboard> with SingleTickerProvid
       );
     }
     
+    if (_activeItem == 'Member Activity Log') {
+      if (widget.userRole != 1 && widget.userRole != 4) {
+        return const Center(
+          child: Text(
+            'Access Denied: Only Managers can view Member Activity Logs.',
+            style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Colors.red),
+          ),
+        );
+      }
+      return Padding(
+        padding: contentPadding,
+        child: const MemberActivityLogContent(
+          key: ValueKey('Member Activity Log'),
+        ),
+      );
+    }
+
     if (_activeItem == 'Payment Requests') {
       if (widget.userRole == 2) {
         return const Center(

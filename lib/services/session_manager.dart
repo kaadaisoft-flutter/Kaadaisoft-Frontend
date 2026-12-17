@@ -100,6 +100,24 @@ class SessionManager {
     return elapsedMs >= webSessionTimeout.inMilliseconds;
   }
 
+  /// Returns the currently logged-in actor (userId, userName, userRole) if logged in.
+  static Future<({int? userId, String? userName, int? userRole})> getCurrentActor() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final isLoggedIn = prefs.getBool(keyIsLoggedIn) ?? false;
+      if (!isLoggedIn) {
+        return (userId: null, userName: null, userRole: null);
+      }
+      return (
+        userId: prefs.getInt(keyUserId),
+        userName: prefs.getString(keyUserName),
+        userRole: prefs.getInt(keyUserRole),
+      );
+    } catch (_) {
+      return (userId: null, userName: null, userRole: null);
+    }
+  }
+
   /// Clears all authentication/session keys while preserving app settings such as 'language_code'.
   static Future<void> clearSession([SharedPreferences? existingPrefs]) async {
     _inMemoryLastActivityMs = null;

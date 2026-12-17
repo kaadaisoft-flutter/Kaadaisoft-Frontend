@@ -14,6 +14,10 @@ void downloadFileBytes(
   helper.downloadFileBytes(bytes, filename, mimeType: mimeType);
 }
 
+void downloadUrl(String url, String filename) {
+  helper.downloadUrl(url, filename);
+}
+
 void openFileBytesInNewTab(
   Uint8List bytes, {
   String mimeType = 'application/octet-stream',

@@ -16,6 +16,9 @@ import 'package:image_picker/image_picker.dart' as img_picker;
 import 'package:cross_file/cross_file.dart';
 
 import 'package:intl_phone_field/countries.dart';
+import '../../utils/education_options.dart';
+import '../../services/session_manager.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import 'dart:io';
 
@@ -358,9 +361,9 @@ class _UpdateDetailsContentState extends State<UpdateDetailsContent> {
 
   final List<String> _kulams = ['Poondurai Kaadai', 'Aanthuvan Kulam', 'Azhagu Kulam', 'Aathe Kulam', 'Aanthai Kulam', 'Aadar Kulam', 'Aavan Kulam', 'Eenjan Kulam', 'Ozukkar Kulam', 'Oothaalar Kulam', 'Kannakkan Kulam', 'Kannan Kulam', 'Kannaanthai Kulam', 'Kaadai Kulam', 'Kaari Kulam', 'Keeran Kulam', 'Kuzhlaayan Kulam', 'Koorai Kulam', 'Koovendhar Kulam', 'Saathanthai Kulam', 'Sellan Kulam', 'Semban Kulam', 'Sembuthan Kulam', 'Senkannan Kulam', 'Senkannier Kulam', 'Sevvaayar Kulam', 'Cheran Kulam', 'Chedan Kulam', 'Dananjayan Kulam', 'Thazhinji Kulam', 'Thooran Kulam', 'Devendran Kulam', 'Thoodar Kulam', 'Neerunniyar Kulam', 'Pavazhalar Kulam', 'Panayan Kulam', 'Pathuman Kulam', 'Payiran Kulam', 'Panagkaadar Kulam', 'Pathariar Kulam', 'Pandiyan Kulam', 'Pillar Kulam', 'Poosan Kulam', 'Poochanthai Kulam', 'Periyan Kulam', 'Perunkudiyaan Kulam', 'Porulaanthai Kulam', 'Ponnar Kulam', 'Maniyan Kulam', 'Mayilar Kulam', 'Maadar Kulam', 'Mutthan Kulam', 'Muzhukathan Kulam', 'Medhi Kulam', 'Vannakkan Kulam', 'Villiyar Kulam', 'Vilayan Kulam', 'Vizhiyar Kulam', 'Venduvan Kulam', 'Vennag Kulam', 'Vellampar Kulam', 'Others'];
 
-  final List<String> _educations = ['SSLC', 'HSC', 'Diploma', 'ITI', 'B.A', 'B.Sc', 'B.Com', 'BBA', 'BCA', 'B.E', 'B.Tech', 'MBBS', 'BDS', 'B.Pharm', 'B.Ed', 'LLB', 'B.Arch', 'M.A', 'M.Sc', 'M.Com', 'MBA', 'MCA', 'M.E', 'M.Tech', 'MD', 'MS', 'MDS', 'M.Pharm', 'M.Ed', 'LLM', 'M.Phil', 'Ph.D', 'Others'];
+  final List<String> _educations = kEducationOptions;
 
-  final List<String> _professions = ['Doctor', 'Lawyer', 'Police', 'Teacher / Lecturer', 'Engineer', 'Government Employee', 'Private Employee', 'Student', 'Farmer – Agriculture', 'Textile Mill Worker (Spinning / Weaving)', 'Garment Factory Worker', 'Tailor / Apparel Stitching', 'Garment Pattern Master / Designer', 'Textile Machinery Technician / Mechanic', 'Textile Machinery Sales & Service', 'Powerloom / Auto‑Loom Operator', 'Knitting Machine Operator', 'Truck / Lorry Driver', 'Truck / Lorry Owner‑cum‑Driver', 'Logistics / Transport Staff', 'Fleet Manager', 'Dairy Farmer', 'Poultry Farmer', 'Goat / Sheep Rearing', 'Pump / Motor Technician', 'Pump / Motor Manufacturing Worker', 'Motor Rewinding Technician', 'Machinist / Turner', 'Welder / Fabricator', 'Steel / Aluminium Foundry Worker', 'Mixer‑Grinder Assembly / Service Technician', 'Plastic / Net / Packaging Unit Worker', 'Windmill Maintenance Technician', 'Electrical Line / Maintenance Technician', 'Grocery Shop Staff', 'Medical Shop / Pharmacy Staff', 'Retail Shop / Sales Staff', 'Office Admin / Computer Operator', 'Accountant / Finance Staff', 'Bank / NBFC Staff', 'Hospital Nurse / Lab Tech / Pharmacist', 'Medical Representative', 'IT / Software Employee', 'Home Maker', 'Retired', 'Others'];
+  final List<String> _professions = kProfessionOptions;
 
 
 
@@ -370,15 +373,15 @@ class _UpdateDetailsContentState extends State<UpdateDetailsContent> {
 
     final e = edu.trim();
 
-    if (['MBBS', 'BDS', 'MD', 'MS', 'MDS'].contains(e)) return 'Doctor';
+    if (kMedicalEducations.contains(e)) return 'Doctor';
 
-    if (['LLB', 'LLM'].contains(e)) return 'Lawyer';
+    if (kLawEducations.contains(e)) return 'Lawyer';
 
-    if (['B.Ed', 'M.Ed'].contains(e)) return 'Teacher / Lecturer';
+    if (kTeachingEducations.contains(e)) return 'Teacher / Lecturer';
 
-    if (['B.E', 'B.Tech', 'M.E', 'M.Tech', 'B.Arch'].contains(e)) return 'Engineer';
+    if (kEngineeringEducations.contains(e)) return 'Engineer';
 
-    if (['B.Pharm', 'M.Pharm'].contains(e)) return 'Hospital Nurse / Lab Tech / Pharmacist';
+    if (kPharmacyNursingEducations.contains(e)) return 'Hospital Nurse / Lab Tech / Pharmacist';
 
     return null;
 
@@ -390,9 +393,9 @@ class _UpdateDetailsContentState extends State<UpdateDetailsContent> {
 
     final edu = education?.trim() ?? '';
 
-    final isMedical = ['MBBS', 'BDS', 'MD', 'MS', 'MDS'].contains(edu);
+    final isMedical = kMedicalEducations.contains(edu);
 
-    final isLaw = ['LLB', 'LLM'].contains(edu);
+    final isLaw = kLawEducations.contains(edu);
 
     
 
@@ -1293,6 +1296,17 @@ class _UpdateDetailsContentState extends State<UpdateDetailsContent> {
       request.fields['user_id'] = widget.userId.toString();
 
       request.fields['role'] = widget.userRole.toString();
+
+      final actor = await SessionManager.getCurrentActor();
+      if (actor.userId != null) {
+        request.fields['actor_id'] = actor.userId.toString();
+      } else if (widget.requesterId != null) {
+        request.fields['actor_id'] = widget.requesterId.toString();
+      }
+      if (actor.userName != null && actor.userName!.trim().isNotEmpty) {
+        request.fields['actor_name'] = actor.userName!.trim();
+      }
+      request.fields['actor_role'] = (actor.userRole ?? widget.userRole).toString();
 
       request.fields['is_privilege'] = _isPrivilege.toString();
 
@@ -3180,7 +3194,8 @@ class _UpdateDetailsContentState extends State<UpdateDetailsContent> {
               ],
             ),
 
-            _textField('Zip / Postal Code *', _curPincodeCtrl, required: true),
+            _textField('Zip / Postal Code *', _curPincodeCtrl, inputType: TextInputType.number, required: true,
+              inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(6)]),
 
           ]),
 
@@ -3369,7 +3384,7 @@ class _UpdateDetailsContentState extends State<UpdateDetailsContent> {
             child: const Icon(Icons.picture_as_pdf, color: Colors.red, size: 24),
           );
         } else {
-          final imageUrl = file.startsWith('http') ? file : '${ApiConfig.baseUrl}/assets/uploads/$cleanName';
+          final imageUrl = _buildDocumentUrl(file);
           previewWidget = ClipRRect(
             borderRadius: BorderRadius.circular(4),
             child: Image.network(
@@ -3478,7 +3493,7 @@ class _UpdateDetailsContentState extends State<UpdateDetailsContent> {
                 message: 'Preview',
                 child: InkWell(
                   borderRadius: BorderRadius.circular(16),
-                  onTap: () => _previewDocumentFile(file),
+                  onTap: () => _previewDocumentFile(file, docType: isImageOnly ? 'photo' : 'certificate'),
                   child: Container(
                     width: 30,
                     height: 30,
@@ -3497,7 +3512,7 @@ class _UpdateDetailsContentState extends State<UpdateDetailsContent> {
                 message: 'Download',
                 child: InkWell(
                   borderRadius: BorderRadius.circular(16),
-                  onTap: () => _downloadDocumentFile(file),
+                  onTap: () => _downloadDocumentFile(file, docType: isImageOnly ? 'photo' : 'certificate'),
                   child: Container(
                     width: 30,
                     height: 30,
@@ -3558,26 +3573,112 @@ class _UpdateDetailsContentState extends State<UpdateDetailsContent> {
     return 'application/octet-stream';
   }
 
-  Future<({String name, Uint8List bytes})?> _resolveDocumentBytes(dynamic file) async {
+  String _buildDocumentUrl(String raw) {
+    final trimmed = raw.trim();
+    if (trimmed.startsWith('data:')) return trimmed;
+    if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) {
+      return Uri.encodeFull(trimmed);
+    }
+    var relPath = trimmed.replaceAll('\\', '/');
+    for (final prefix in ['/assets/uploads/', 'assets/uploads/', '/uploads/', 'uploads/', '/']) {
+      if (relPath.startsWith(prefix)) {
+        relPath = relPath.substring(prefix.length);
+      }
+    }
+    return Uri.encodeFull('${ApiConfig.baseUrl}/assets/uploads/$relPath');
+  }
+
+  List<String> _documentCandidateUrls(String raw, {String? docType}) {
+    final cleanName = raw.split('?').first.split('/').last.split('\\').last.trim();
+    final memberId = (widget.userData['Id'] ?? widget.userId).toString().trim();
+    final candidates = <String>[
+      _buildDocumentUrl(raw),
+      if (cleanName.isNotEmpty) Uri.encodeFull('${ApiConfig.baseUrl}/assets/uploads/$cleanName'),
+      if (docType != null && memberId.isNotEmpty && memberId != 'null')
+        Uri.encodeFull('${ApiConfig.baseUrl}/api/member-document/$memberId/$docType'),
+      if (cleanName.isNotEmpty &&
+          (ApiConfig.baseUrl.contains('localhost') || ApiConfig.baseUrl.contains('127.0.0.1')))
+        Uri.encodeFull('https://api.kaadaikulam.org/assets/uploads/$cleanName'),
+    ];
+    final unique = <String>[];
+    for (final u in candidates) {
+      if (u.isNotEmpty && !unique.contains(u)) {
+        unique.add(u);
+      }
+    }
+    return unique;
+  }
+
+  Future<({String name, Uint8List bytes})?> _resolveDocumentBytes(dynamic file, {String? docType}) async {
     if (file is XFile) {
       final bytes = await file.readAsBytes();
       return (name: file.name, bytes: bytes);
     }
-    if (file is String && file.isNotEmpty && file != 'null' && file != 'None') {
-      final cleanName = file.split('?').first.split('/').last.split('\\').last;
-      final url = file.startsWith('http') ? file : '${ApiConfig.baseUrl}/assets/uploads/$cleanName';
-      final res = await http.get(Uri.parse(url));
-      if (res.statusCode == 200) {
-        return (name: cleanName, bytes: res.bodyBytes);
+    if (file is fp_pkg.PlatformFile) {
+      if (file.bytes != null) {
+        return (name: file.name, bytes: file.bytes!);
+      }
+      if (!kIsWeb && file.path != null) {
+        final bytes = await File(file.path!).readAsBytes();
+        return (name: file.name, bytes: bytes);
+      }
+    }
+    if (file is String) {
+      final trimmed = file.trim();
+      if (trimmed.isEmpty || trimmed == 'null' || trimmed == 'None' || trimmed == 'No image') {
+        return null;
+      }
+      if (trimmed.startsWith('data:') && trimmed.contains(';base64,')) {
+        try {
+          final parts = trimmed.split(';base64,');
+          final header = parts.first.toLowerCase();
+          final ext = header.contains('pdf')
+              ? 'pdf'
+              : header.contains('png')
+                  ? 'png'
+                  : header.contains('webp')
+                      ? 'webp'
+                      : 'jpg';
+          final decoded = base64Decode(parts.last);
+          final defaultName = docType == 'certificate' ? 'community_certificate.$ext' : 'passport_photo.$ext';
+          return (name: defaultName, bytes: decoded);
+        } catch (_) {
+          return null;
+        }
+      }
+      final cleanName = trimmed.split('?').first.split('/').last.split('\\').last;
+      for (final url in _documentCandidateUrls(trimmed, docType: docType)) {
+        try {
+          final res = await http.get(Uri.parse(url));
+          if (res.statusCode == 200 && res.bodyBytes.isNotEmpty) {
+            return (name: cleanName, bytes: res.bodyBytes);
+          }
+        } catch (_) {}
       }
     }
     return null;
   }
 
-  Future<void> _downloadDocumentFile(dynamic file) async {
+  Future<void> _downloadDocumentFile(dynamic file, {String? docType}) async {
     try {
-      final resolved = await _resolveDocumentBytes(file);
+      final resolved = await _resolveDocumentBytes(file, docType: docType);
       if (resolved == null) {
+        if (file is String) {
+          final trimmed = file.trim();
+          if (trimmed.isNotEmpty && trimmed != 'null' && trimmed != 'None' && trimmed != 'No image') {
+            final cleanName = trimmed.split('?').first.split('/').last.split('\\').last;
+            final memberId = (widget.userData['Id'] ?? widget.userId).toString().trim();
+            final fallbackUrl = (docType != null && memberId.isNotEmpty && memberId != 'null')
+                ? Uri.encodeFull('${ApiConfig.baseUrl}/api/member-document/$memberId/$docType?download=1')
+                : _documentCandidateUrls(trimmed, docType: docType).first;
+            if (kIsWeb) {
+              downloadUrl(fallbackUrl, cleanName.isNotEmpty ? cleanName : 'document');
+            } else {
+              await launchUrl(Uri.parse(fallbackUrl), mode: LaunchMode.externalApplication);
+            }
+            return;
+          }
+        }
         if (mounted) {
           showStatusDialog(
             context,
@@ -3591,6 +3692,11 @@ class _UpdateDetailsContentState extends State<UpdateDetailsContent> {
       final mimeType = _getMimeType(resolved.name);
       if (kIsWeb) {
         downloadFileBytes(resolved.bytes, resolved.name, mimeType: mimeType);
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('Downloaded ${resolved.name}')),
+          );
+        }
       } else {
         final savePath = await fp_pkg.FilePicker.saveFile(
           dialogTitle: 'Save Document',
@@ -3598,7 +3704,14 @@ class _UpdateDetailsContentState extends State<UpdateDetailsContent> {
           bytes: resolved.bytes,
         );
         if (savePath != null && savePath.isNotEmpty) {
-          await File(savePath).writeAsBytes(resolved.bytes);
+          if (!Platform.isAndroid && !Platform.isIOS && !savePath.startsWith('content://')) {
+            await File(savePath).writeAsBytes(resolved.bytes);
+          }
+          if (mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(content: Text('Saved ${resolved.name} to device')),
+            );
+          }
         }
       }
     } catch (_) {
@@ -3613,10 +3726,19 @@ class _UpdateDetailsContentState extends State<UpdateDetailsContent> {
     }
   }
 
-  Future<void> _previewDocumentFile(dynamic file) async {
+  Future<void> _previewDocumentFile(dynamic file, {String? docType}) async {
     try {
-      final resolved = await _resolveDocumentBytes(file);
-      if (resolved == null) {
+      final resolved = await _resolveDocumentBytes(file, docType: docType);
+      String? fallbackUrl;
+      String? fallbackName;
+      if (resolved == null && file is String) {
+        final trimmed = file.trim();
+        if (trimmed.isNotEmpty && trimmed != 'null' && trimmed != 'None' && trimmed != 'No image') {
+          fallbackName = trimmed.split('?').first.split('/').last.split('\\').last;
+          fallbackUrl = _documentCandidateUrls(trimmed, docType: docType).first;
+        }
+      }
+      if (resolved == null && fallbackUrl == null) {
         if (mounted) {
           showStatusDialog(
             context,
@@ -3627,10 +3749,13 @@ class _UpdateDetailsContentState extends State<UpdateDetailsContent> {
         }
         return;
       }
-      final isPdf = resolved.name.toLowerCase().endsWith('.pdf');
-      final sizeLabel = resolved.bytes.length >= 1024 * 1024
-          ? '${(resolved.bytes.length / (1024 * 1024)).toStringAsFixed(2)} MB'
-          : '${(resolved.bytes.length / 1024).toStringAsFixed(1)} KB';
+      final displayName = resolved?.name ?? fallbackName ?? 'Document';
+      final isPdf = displayName.toLowerCase().endsWith('.pdf');
+      final sizeLabel = resolved == null
+          ? 'Remote Document'
+          : (resolved.bytes.length >= 1024 * 1024
+              ? '${(resolved.bytes.length / (1024 * 1024)).toStringAsFixed(2)} MB'
+              : '${(resolved.bytes.length / 1024).toStringAsFixed(1)} KB');
       if (!mounted) return;
       await showDialog(
         context: context,
@@ -3653,7 +3778,7 @@ class _UpdateDetailsContentState extends State<UpdateDetailsContent> {
                       const SizedBox(width: 10),
                       Expanded(
                         child: Text(
-                          resolved.name,
+                          displayName,
                           style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: _darkBrown),
                           overflow: TextOverflow.ellipsis,
                         ),
@@ -3674,16 +3799,22 @@ class _UpdateDetailsContentState extends State<UpdateDetailsContent> {
                           const Icon(Icons.picture_as_pdf, size: 64, color: Colors.red),
                           const SizedBox(height: 12),
                           Text(
-                            resolved.name,
+                            displayName,
                             style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
                             textAlign: TextAlign.center,
                           ),
                           const SizedBox(height: 6),
                           Text('PDF Document • $sizeLabel', style: TextStyle(fontSize: 13, color: Colors.grey[600])),
-                          if (kIsWeb) ...[
+                          if (kIsWeb || fallbackUrl != null) ...[
                             const SizedBox(height: 18),
                             ElevatedButton.icon(
-                              onPressed: () => openFileBytesInNewTab(resolved.bytes, mimeType: 'application/pdf'),
+                              onPressed: () async {
+                                if (resolved != null && kIsWeb) {
+                                  openFileBytesInNewTab(resolved.bytes, mimeType: 'application/pdf');
+                                } else if (fallbackUrl != null) {
+                                  await launchUrl(Uri.parse(fallbackUrl), mode: LaunchMode.externalApplication);
+                                }
+                              },
                               icon: const Icon(Icons.open_in_new, size: 18),
                               label: const Text('Open PDF'),
                               style: ElevatedButton.styleFrom(
@@ -3705,7 +3836,33 @@ class _UpdateDetailsContentState extends State<UpdateDetailsContent> {
                         child: ClipRRect(
                           borderRadius: BorderRadius.circular(10),
                           child: InteractiveViewer(
-                            child: Image.memory(resolved.bytes, fit: BoxFit.contain),
+                            child: resolved != null
+                                ? Image.memory(resolved.bytes, fit: BoxFit.contain)
+                                : Image.network(
+                                    fallbackUrl!,
+                                    fit: BoxFit.contain,
+                                    loadingBuilder: (context, child, progress) {
+                                      if (progress == null) return child;
+                                      return const SizedBox(
+                                        height: 220,
+                                        child: Center(child: CircularProgressIndicator()),
+                                      );
+                                    },
+                                    errorBuilder: (context, error, stackTrace) => const Padding(
+                                      padding: EdgeInsets.all(24),
+                                      child: Column(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          Icon(Icons.broken_image_outlined, size: 48, color: Colors.grey),
+                                          SizedBox(height: 8),
+                                          Text(
+                                            'Unable to display image preview.',
+                                            style: TextStyle(color: Colors.grey),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
                           ),
                         ),
                       ),
@@ -3715,7 +3872,7 @@ class _UpdateDetailsContentState extends State<UpdateDetailsContent> {
                     mainAxisAlignment: MainAxisAlignment.end,
                     children: [
                       OutlinedButton.icon(
-                        onPressed: () => _downloadDocumentFile(file),
+                        onPressed: () => _downloadDocumentFile(file, docType: docType),
                         icon: const Icon(Icons.download_outlined, size: 18),
                         label: const Text('Download'),
                       ),
@@ -3989,13 +4146,9 @@ class _UpdateDetailsContentState extends State<UpdateDetailsContent> {
 
 
         if (kIsWeb) {
-
           if (file.bytes != null || file.path != null) {
-
-            onPicked(file.path != null ? XFile(file.path!, name: file.name) : XFile.fromData(file.bytes!, name: file.name));
-
+            onPicked(file.bytes != null ? XFile.fromData(file.bytes!, name: file.name) : XFile(file.path!, name: file.name));
           }
-
         } else {
 
           if (file.path != null) {

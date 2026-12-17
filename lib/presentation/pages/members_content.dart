@@ -832,6 +832,8 @@ class _MembersContentState extends State<MembersContent> {
                   builder: (context, constraints) {
 
                     final isNarrow = constraints.maxWidth < 600;
+                    final bool showTrackingCols = widget.role == 1 || widget.role == 4;
+                    final double rightWidth = showTrackingCols ? 1080 : 740;
 
 
 
@@ -862,6 +864,11 @@ class _MembersContentState extends State<MembersContent> {
                               _buildHeaderCell(AppLocalizations.of(context)?.villageUpperHeader ?? 'VILLAGE', 130),
 
                               _buildHeaderCell(isTa ? 'à®•à®Ÿà¯ˆà®šà®¿ à®‰à®³à¯à®¨à¯à®´à¯ˆà®µà¯' : 'LAST LOGIN', 150),
+
+                              if (showTrackingCols) ...[
+                                _buildHeaderCell(isTa ? 'சேர்த்தவர்' : 'ADDED BY', 170),
+                                _buildHeaderCell(isTa ? 'திருத்தியவர்' : 'LAST EDITED BY', 170),
+                              ],
 
                             ],
 
@@ -966,6 +973,22 @@ class _MembersContentState extends State<MembersContent> {
                                         isRejected: isRejected,
 
                                         rejectReason: rejectReason,
+
+                                        showTrackingCols: showTrackingCols,
+
+                                        addedByName: (member['added_by_name'] ?? '').toString(),
+
+                                        addedByRole: (member['added_by_role'] ?? '').toString(),
+
+                                        addedAt: member['added_at'] != null ? member['added_at'].toString().replaceAll('T', ' ').substring(0, member['added_at'].toString().length >= 16 ? 16 : member['added_at'].toString().length) : '',
+
+                                        lastEditedByName: (member['last_edited_by_name'] ?? '').toString(),
+
+                                        lastEditedByRole: (member['last_edited_by_role'] ?? '').toString(),
+
+                                        lastEditedAt: member['last_edited_at'] != null ? member['last_edited_at'].toString().replaceAll('T', ' ').substring(0, member['last_edited_at'].toString().length >= 16 ? 16 : member['last_edited_at'].toString().length) : '',
+
+                                        lastEditedSummary: (member['last_edited_summary'] ?? '').toString(),
 
                                       );
 
@@ -1113,7 +1136,7 @@ class _MembersContentState extends State<MembersContent> {
 
                         isNarrow
 
-                            ? SizedBox(width: 740, child: rightPart)
+                            ? SizedBox(width: rightWidth, child: rightPart)
 
                             : Expanded(
 
@@ -1131,7 +1154,7 @@ class _MembersContentState extends State<MembersContent> {
 
                                           child: SizedBox(
 
-                                            width: 740,
+                                            width: rightWidth,
 
                                             child: rightPart,
 
@@ -1155,7 +1178,7 @@ class _MembersContentState extends State<MembersContent> {
 
                                           child: SizedBox(
 
-                                            width: 740,
+                                            width: rightWidth,
 
                                             child: rightPart,
 
@@ -3407,7 +3430,7 @@ class _MembersContentState extends State<MembersContent> {
 
 
 
-  Widget _buildScrollableTableRow(String role, String district, String taluk, String panchayat, String village, String memberId, String name, String familyId, String lastLogin, bool isDisabled, String mobile, {bool isPrivilege = false, bool isRejected = false, String rejectReason = ''}) {
+  Widget _buildScrollableTableRow(String role, String district, String taluk, String panchayat, String village, String memberId, String name, String familyId, String lastLogin, bool isDisabled, String mobile, {bool isPrivilege = false, bool isRejected = false, String rejectReason = '', bool showTrackingCols = false, String addedByName = '', String addedByRole = '', String addedAt = '', String lastEditedByName = '', String lastEditedByRole = '', String lastEditedAt = '', String lastEditedSummary = ''}) {
 
     final isTa = Localizations.localeOf(context).languageCode == 'ta';
 
@@ -3521,6 +3544,11 @@ class _MembersContentState extends State<MembersContent> {
 
               _buildDataCell(lastLogin, 150),
 
+              if (showTrackingCols) ...[
+                _buildDataCell('', 170, child: _buildActorCell(addedByName, addedByRole, addedAt)),
+                _buildDataCell('', 170, child: _buildActorCell(lastEditedByName, lastEditedByRole, lastEditedAt, summary: lastEditedSummary)),
+              ],
+
             ],
 
           ),
@@ -3534,6 +3562,50 @@ class _MembersContentState extends State<MembersContent> {
   }
 
 
+
+  Widget _buildActorCell(String name, String roleLabel, String timestamp, {String summary = ''}) {
+    if (name.trim().isEmpty) {
+      return const Text('-', style: TextStyle(fontSize: 12, color: Colors.grey));
+    }
+    final isCoord = roleLabel.toLowerCase() == 'coordinator';
+    final Color badgeColor = isCoord ? Colors.blue.shade700 : Colors.purple.shade700;
+    final String badgeLetter = isCoord ? 'C' : 'M';
+    final tooltipMsg = [
+      '$name ($roleLabel)',
+      if (timestamp.isNotEmpty) timestamp,
+      if (summary.isNotEmpty) summary,
+    ].join('\n');
+
+    return Tooltip(
+      message: tooltipMsg,
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+            decoration: BoxDecoration(
+              color: badgeColor.withValues(alpha: 0.12),
+              borderRadius: BorderRadius.circular(4),
+              border: Border.all(color: badgeColor.withValues(alpha: 0.35)),
+            ),
+            child: Text(
+              badgeLetter,
+              style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: badgeColor),
+            ),
+          ),
+          const SizedBox(width: 6),
+          Flexible(
+            child: Text(
+              name,
+              style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w500, color: Color(0xFF33201C)),
+              overflow: TextOverflow.ellipsis,
+              maxLines: 1,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 
   Widget _buildDataCell(String text, double width, {bool isBlue = false, bool isBold = false, Widget? child}) {
 

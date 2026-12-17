@@ -19,6 +19,8 @@ import 'camera_capture_dialog.dart';
 import '../../utils/api_config.dart';
 import '../../utils/download_helper.dart';
 import '../../utils/postal_code_validator.dart';
+import '../../utils/education_options.dart';
+import '../../services/session_manager.dart';
 import '../../services/geo_data_service.dart';
 
 class AddFamilyMemberForm extends StatefulWidget {
@@ -138,6 +140,8 @@ class AddFamilyMemberFormState extends State<AddFamilyMemberForm> {
   bool _isAgreed = false;
   bool _phoneExists = false;
   final _phoneFieldKey = GlobalKey<FormFieldState>();
+  bool _emailExists = false;
+  final _emailFieldKey = GlobalKey<FormFieldState<String>>();
 
   // Address Data
   List<String> _districts = [];
@@ -159,23 +163,24 @@ class AddFamilyMemberFormState extends State<AddFamilyMemberForm> {
   // Options
   final List<String> _relationships = ['Grand Father','Grand Mother','Father','Mother','Husband','Wife','Son','Daughter','Son-in-law','Daughter-in-law','Brother','Sister','Other'];
   final List<String> _bloodGroups = ['A+', 'A-', 'B+', 'B-', 'O+', 'O-', 'AB+', 'AB-'];
-  final List<String> _educations = ['SSLC', 'HSC', 'Diploma', 'ITI', 'B.A', 'B.Sc', 'B.Com', 'BBA', 'BCA', 'B.E', 'B.Tech', 'MBBS', 'BDS', 'B.Pharm', 'B.Ed', 'LLB', 'B.Arch', 'M.A', 'M.Sc', 'M.Com', 'MBA', 'MCA', 'M.E', 'M.Tech', 'MD', 'MS', 'MDS', 'M.Pharm', 'M.Ed', 'LLM', 'M.Phil', 'Ph.D', 'Others'];
-  final List<String> _professions = ['Doctor', 'Lawyer', 'Police', 'Teacher / Lecturer', 'Engineer', 'Government Employee', 'Private Employee', 'Student', 'Farmer', 'Textile Mill Worker', 'Garment Factory Worker', 'Tailor', 'Pattern Master', 'Textile Machinery Technician', 'Loom Operator', 'Truck Driver', 'Dairy Farmer', 'Poultry Farmer', 'Animal Husbandry', 'Pump Technician', 'Electrical Technician', 'Grocery Shop Staff', 'IT / Software Employee', 'Home Maker', 'Retired', 'Others'];
+  final List<String> _educations = kEducationOptions;
+  final List<String> _professions = kProfessionOptions;
 
   String? _getProfessionForEducation(String? edu) {
     if (edu == null) return null;
     final e = edu.trim();
-    if (['MBBS', 'BDS', 'MD', 'MS', 'MDS'].contains(e)) return 'Doctor';
-    if (['LLB', 'LLM'].contains(e)) return 'Lawyer';
-    if (['B.Ed', 'M.Ed'].contains(e)) return 'Teacher / Lecturer';
-    if (['B.E', 'B.Tech', 'M.E', 'M.Tech', 'B.Arch'].contains(e)) return 'Engineer';
+    if (kMedicalEducations.contains(e)) return 'Doctor';
+    if (kLawEducations.contains(e)) return 'Lawyer';
+    if (kTeachingEducations.contains(e)) return 'Teacher / Lecturer';
+    if (kEngineeringEducations.contains(e)) return 'Engineer';
+    if (kPharmacyNursingEducations.contains(e)) return 'Hospital Nurse / Lab Tech / Pharmacist';
     return null;
   }
 
   List<String> _getFilteredProfessions(String? education) {
     final edu = education?.trim() ?? '';
-    final isMedical = ['MBBS', 'BDS', 'MD', 'MS', 'MDS'].contains(edu);
-    final isLaw = ['LLB', 'LLM'].contains(edu);
+    final isMedical = kMedicalEducations.contains(edu);
+    final isLaw = kLawEducations.contains(edu);
     
     return _professions.where((p) {
       if (p == 'Doctor' && !isMedical) return false;
@@ -230,6 +235,15 @@ class AddFamilyMemberFormState extends State<AddFamilyMemberForm> {
         if (_requiresSeparatePhone && phoneVal.isNotEmpty) {
           _phoneFieldKey.currentState?.validate();
         }
+      }
+    });
+
+    _emailController.addListener(() {
+      final emailText = _emailController.text.trim();
+      if (RegExp(r'^[\w\.\-\+]+@([\w\-]+\.)+[\w\-]{2,4}$').hasMatch(emailText)) {
+        _checkEmailExistence(emailText);
+      } else if (_emailExists) {
+        setState(() => _emailExists = false);
       }
     });
 
@@ -430,6 +444,32 @@ class AddFamilyMemberFormState extends State<AddFamilyMemberForm> {
       }
     } catch (e) {
       debugPrint('Error checking existence: $e');
+    }
+  }
+
+  Future<void> _checkEmailExistence(String email) async {
+    final trimmed = email.trim();
+    if (trimmed.isEmpty) {
+      if (_emailExists && mounted) {
+        setState(() => _emailExists = false);
+      }
+      return;
+    }
+    try {
+      final response = await http.post(
+        Uri.parse(ApiConfig.checkExistence),
+        headers: {'Content-Type': 'application/json'},
+        body: jsonEncode({'email': trimmed}),
+      );
+      if (response.statusCode == 200 && mounted) {
+        final data = jsonDecode(response.body);
+        setState(() {
+          _emailExists = data['email_exists'] ?? false;
+          _emailFieldKey.currentState?.validate();
+        });
+      }
+    } catch (e) {
+      debugPrint('Error checking email existence: $e');
     }
   }
 
@@ -1731,7 +1771,24 @@ class AddFamilyMemberFormState extends State<AddFamilyMemberForm> {
   }
 
   Widget _buildEmailField(bool isMobile) {
-    return _buildInputField('Email', _emailController, isMobile, keyboardType: TextInputType.emailAddress, maxLength: 254);
+    return _buildInputField(
+      'Email',
+      _emailController,
+      isMobile,
+      keyboardType: TextInputType.emailAddress,
+      maxLength: 254,
+      fieldKey: _emailFieldKey,
+      validator: (v) {
+        final val = (v ?? '').trim();
+        if (val.isEmpty) return null;
+        if (val.contains(RegExp(r'[A-Z]'))) return 'Email must be in lowercase only';
+        if (!RegExp(r'^[\w\.\-\+]+@([\w\-]+\.)+[\w\-]{2,4}$').hasMatch(val)) {
+          return 'Please enter a valid email address';
+        }
+        if (_emailExists) return 'Email already registered';
+        return null;
+      },
+    );
   }
 
   Widget _buildWhatsAppField(bool isMobile) {
@@ -2096,6 +2153,11 @@ class AddFamilyMemberFormState extends State<AddFamilyMemberForm> {
       final mimeType = _getMimeType(file.name);
       if (kIsWeb) {
         downloadFileBytes(bytes, file.name, mimeType: mimeType);
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('Downloaded ${file.name}')),
+          );
+        }
       } else {
         final savePath = await fp_pkg.FilePicker.saveFile(
           dialogTitle: 'Save Document',
@@ -2103,7 +2165,14 @@ class AddFamilyMemberFormState extends State<AddFamilyMemberForm> {
           bytes: bytes,
         );
         if (savePath != null && savePath.isNotEmpty) {
-          await File(savePath).writeAsBytes(bytes);
+          if (!Platform.isAndroid && !Platform.isIOS && !savePath.startsWith('content://')) {
+            await File(savePath).writeAsBytes(bytes);
+          }
+          if (mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(content: Text('Saved ${file.name} to device')),
+            );
+          }
         }
       }
     } catch (_) {
@@ -2506,7 +2575,8 @@ class AddFamilyMemberFormState extends State<AddFamilyMemberForm> {
   }
 
   bool validateEmbeddedForm() {
-    if (!_formKey.currentState!.validate() || _phoneExists) {
+    if (!_formKey.currentState!.validate() || _phoneExists || _emailExists) {
+      _emailFieldKey.currentState?.validate();
       scrollToFirstError();
       return false;
     }
@@ -2637,6 +2707,14 @@ class AddFamilyMemberFormState extends State<AddFamilyMemberForm> {
     request.fields['nri_zip'] = _currPinCodeController.text;
     request.fields['nri_full_address'] = _currFullAddressController.text;
     request.fields['submitter_role'] = widget.submitterRole.toString();
+    final actor = await SessionManager.getCurrentActor();
+    if (actor.userId != null) {
+      request.fields['actor_id'] = actor.userId.toString();
+    }
+    if (actor.userName != null && actor.userName!.trim().isNotEmpty) {
+      request.fields['actor_name'] = actor.userName!.trim();
+    }
+    request.fields['actor_role'] = (actor.userRole ?? widget.submitterRole).toString();
 
     Future<http.MultipartFile> toMultipart(XFile file, String field) async {
       if (kIsWeb) return http.MultipartFile.fromBytes(field, await file.readAsBytes(), filename: file.name);
@@ -2672,8 +2750,13 @@ class AddFamilyMemberFormState extends State<AddFamilyMemberForm> {
   }
 
   Future<void> _submit() async {
-    if (!_formKey.currentState!.validate() || _phoneExists || _isUsingHeadPhone) {
+    final emailText = _emailController.text.trim();
+    if (emailText.isNotEmpty) {
+      await _checkEmailExistence(emailText);
+    }
+    if (!_formKey.currentState!.validate() || _phoneExists || _emailExists || _isUsingHeadPhone) {
       _phoneFieldKey.currentState?.validate();
+      _emailFieldKey.currentState?.validate();
       scrollToFirstError();
       return;
     }
@@ -2825,6 +2908,10 @@ class AddFamilyMemberFormState extends State<AddFamilyMemberForm> {
          if (errorMsg.contains('Phone number')) {
            setState(() => _phoneExists = true);
            _phoneFieldKey.currentState?.validate();
+         } else if (errorMsg.toLowerCase().contains('email')) {
+           setState(() => _emailExists = true);
+           _emailFieldKey.currentState?.validate();
+           scrollToFirstError();
          } else {
            final lower = errorMsg.toLowerCase();
            final isRelErr = lower.contains('spouse') ||
