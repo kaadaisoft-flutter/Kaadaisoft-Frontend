@@ -110,6 +110,7 @@ class _MyDetailsContentState extends State<MyDetailsContent> with WidgetsBinding
 
         return AlertDialog(
 
+
           backgroundColor: Colors.white,
 
           surfaceTintColor: Colors.white,

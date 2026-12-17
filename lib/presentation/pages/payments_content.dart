@@ -810,6 +810,88 @@ class _PaymentsContentState extends State<PaymentsContent> with WidgetsBindingOb
     );
   }
 
+  String _receiptEventKey(Map<String, dynamic> r) {
+    final eid = r['Eventid'] ?? r['eventid'];
+    if (eid != null && eid.toString().trim().isNotEmpty) {
+      return eid.toString().trim();
+    }
+    final name = (r['eventname'] ?? r['EventName'] ?? '').toString().trim().toLowerCase();
+    final year = (r['year'] ?? '').toString().trim();
+    return '${name}_$year';
+  }
+
+  Set<String> _computeFullyPaidEventKeys(List<dynamic> allReceipts) {
+    final Set<String> fullyPaid = {};
+    final Map<String, double> approvedPaidTotals = {};
+    final Map<String, double> eventTaxTotals = {};
+
+    for (final raw in allReceipts) {
+      if (raw is! Map<String, dynamic>) continue;
+      final key = _receiptEventKey(raw);
+      if (raw['event_is_fully_paid'] == true) {
+        fullyPaid.add(key);
+        continue;
+      }
+
+      final approvalLower = (raw['approval_status'] ?? '').toString().toLowerCase().trim();
+      if (approvalLower == 'rejected' || approvalLower == 'pending') continue;
+
+      final statusLower = (raw['status'] ?? '').toString().toLowerCase().trim();
+      final balanceRaw = raw['balanceamount'] ?? 0.0;
+      final balanceVal = balanceRaw is num
+          ? balanceRaw.toDouble()
+          : (double.tryParse(balanceRaw.toString()) ?? 0.0);
+      final taxRaw = raw['TaxAmount'] ?? raw['taxamount'] ?? raw['Taxamount'] ?? 0.0;
+      final taxVal = taxRaw is num
+          ? taxRaw.toDouble()
+          : (double.tryParse(taxRaw.toString()) ?? 0.0);
+      final paidRaw = raw['paidamount'] ?? raw['Paidamount'] ?? raw['Collectedamount'] ?? 0.0;
+      final paidVal = paidRaw is num
+          ? paidRaw.toDouble()
+          : (double.tryParse(paidRaw.toString()) ?? 0.0);
+
+      approvedPaidTotals[key] = (approvedPaidTotals[key] ?? 0.0) + paidVal;
+      if (taxVal > 0) {
+        eventTaxTotals[key] = taxVal;
+      }
+
+      if (statusLower == 'paid' || balanceVal <= 0) {
+        fullyPaid.add(key);
+      }
+    }
+
+    for (final entry in eventTaxTotals.entries) {
+      if ((approvedPaidTotals[entry.key] ?? 0.0) >= entry.value) {
+        fullyPaid.add(entry.key);
+      }
+    }
+
+    return fullyPaid;
+  }
+
+  List<dynamic> _sortReceiptsNewestFirst(List<dynamic> items) {
+    final sorted = List<dynamic>.from(items);
+    sorted.sort((a, b) {
+      final mapA = a is Map ? a : const {};
+      final mapB = b is Map ? b : const {};
+
+      final dateA = (mapA['paymentdate'] ?? '').toString();
+      final dateB = (mapB['paymentdate'] ?? '').toString();
+      final dateCmp = dateB.compareTo(dateA);
+      if (dateCmp != 0) return dateCmp;
+
+      final duesA = int.tryParse((mapA['dues'] ?? '0').toString()) ?? 0;
+      final duesB = int.tryParse((mapB['dues'] ?? '0').toString()) ?? 0;
+      final duesCmp = duesB.compareTo(duesA);
+      if (duesCmp != 0) return duesCmp;
+
+      final idA = int.tryParse((mapA['id'] ?? mapA['Id'] ?? '0').toString()) ?? 0;
+      final idB = int.tryParse((mapB['id'] ?? mapB['Id'] ?? '0').toString()) ?? 0;
+      return idB.compareTo(idA);
+    });
+    return sorted;
+  }
+
   List<dynamic> _getFilteredApprovedReceipts() {
     final searchQuery = (_searchController.text.trim().isNotEmpty
             ? _searchController.text.trim()
@@ -841,26 +923,34 @@ class _PaymentsContentState extends State<PaymentsContent> with WidgetsBindingOb
       return true;
     }).toList();
 
-    return approved;
+    return _sortReceiptsNewestFirst(approved);
   }
 
   List<Widget> _buildGroupedReceiptTables(List<dynamic> approvedReceipts, bool isMobile) {
+    final fullyPaidKeys = _computeFullyPaidEventKeys(_receipts);
     return [
       Padding(
         padding: isMobile ? const EdgeInsets.symmetric(vertical: 4) : const EdgeInsets.all(16.0),
         child: Column(
-          children: approvedReceipts.map((r) => _buildReceiptCardItem(r, _memberData!, isMobile)).toList(),
+          children: approvedReceipts
+              .map((r) => _buildReceiptCardItem(r, _memberData!, isMobile, fullyPaidEventKeys: fullyPaidKeys))
+              .toList(),
         ),
       ),
     ];
   }
 
-  Widget _buildReceiptCardItem(Map<String, dynamic> r, Map<String, dynamic> memberData, bool isMobile) {
+  Widget _buildReceiptCardItem(
+    Map<String, dynamic> r,
+    Map<String, dynamic> memberData,
+    bool isMobile, {
+    Set<String> fullyPaidEventKeys = const {},
+  }) {
     final eventName = r['eventname']?.toString() ?? r['EventName']?.toString() ?? AppLocalizations.of(context)?.otherUpper ?? 'OTHER';
     final status = r['status']?.toString() ?? 'Pending';
     final balance = (r['balanceamount'] ?? 0.0);
     final balanceVal = balance is double ? balance : double.tryParse(balance.toString()) ?? 0.0;
-    final taxamt = r['TaxAmount'] ?? r['taxamount'] ?? 0.0;
+    final taxamt = r['TaxAmount'] ?? r['taxamount'] ?? r['Taxamount'] ?? 0.0;
     final taxVal = taxamt is double ? taxamt : double.tryParse(taxamt.toString()) ?? 0.0;
     final paid = r['paidamount'] ?? r['Paidamount'] ?? r['Collectedamount'] ?? 0.0;
     final paidVal = paid is double ? paid : double.tryParse(paid.toString()) ?? 0.0;
@@ -869,9 +959,73 @@ class _PaymentsContentState extends State<PaymentsContent> with WidgetsBindingOb
     final isRejected = approvalLower == 'rejected';
     final isUnderReview = approvalLower == 'pending';
     final isPaid = !isRejected && !isUnderReview && status.toLowerCase() == 'paid';
+    final isEventFullyPaid = (r['event_is_fully_paid'] == true) || fullyPaidEventKeys.contains(_receiptEventKey(r));
+    final isHistoricalPartial = !isRejected && !isUnderReview && !isPaid && paidVal > 0;
+    final isSettledPartial = isHistoricalPartial && isEventFullyPaid;
+    final isActivePartial = isHistoricalPartial && !isEventFullyPaid;
     final date = r['paymentdate']?.toString() ?? '-';
     final year = r['year']?.toString() ?? '-';
     final paymentDetails = _getPaymentDetailsStr(r);
+
+    final Color amountColor = isUnderReview
+        ? Colors.orange.shade800
+        : (isPaid
+            ? Colors.green.shade700
+            : (isHistoricalPartial ? Colors.teal.shade700 : Colors.red.shade700));
+    final Color leftAccentColor = isUnderReview
+        ? Colors.orange.shade600
+        : (isPaid
+            ? Colors.green.shade500
+            : (isSettledPartial
+                ? Colors.teal.shade500
+                : (isActivePartial ? Colors.amber.shade700 : Colors.red.shade500)));
+
+    final Color badgeBg = isUnderReview
+        ? Colors.orange.shade50
+        : (isPaid
+            ? Colors.green.shade50
+            : (isSettledPartial
+                ? Colors.teal.shade50
+                : (isActivePartial ? Colors.amber.shade50 : Colors.red.shade50)));
+    final Color badgeBorder = isUnderReview
+        ? Colors.orange.shade300
+        : (isPaid
+            ? Colors.green.shade200
+            : (isSettledPartial
+                ? Colors.teal.shade200
+                : (isActivePartial ? Colors.amber.shade300 : Colors.red.shade200)));
+    final Color badgeFg = isUnderReview
+        ? Colors.orange.shade800
+        : (isPaid
+            ? Colors.green.shade700
+            : (isSettledPartial
+                ? Colors.teal.shade700
+                : (isActivePartial ? Colors.amber.shade900 : Colors.red.shade700)));
+    final IconData statusIcon = isRejected
+        ? Icons.cancel_outlined
+        : (isUnderReview
+            ? Icons.hourglass_top_rounded
+            : (isPaid
+                ? Icons.check_circle
+                : (isHistoricalPartial ? Icons.check_circle_outline : Icons.pending)));
+    final String desktopStatusLabel = isRejected
+        ? 'REJECTED'
+        : (isUnderReview
+            ? 'UNDER REVIEW'
+            : (isPaid
+                ? (AppLocalizations.of(context)?.paidUpper ?? 'PAID')
+                : (isHistoricalPartial
+                    ? (dues != '-' ? 'PARTIAL • INSTALLMENT $dues (APPROVED)' : 'PARTIAL (APPROVED)')
+                    : (AppLocalizations.of(context)?.pendingUpper ?? 'PENDING'))));
+    final String mobileStatusLabel = isRejected
+        ? 'REJECTED'
+        : (isUnderReview
+            ? 'UNDER REVIEW'
+            : (isPaid
+                ? (AppLocalizations.of(context)?.paidUpper ?? 'PAID')
+                : (isHistoricalPartial
+                    ? 'PARTIAL (APPROVED)'
+                    : (AppLocalizations.of(context)?.pendingUpper ?? 'PENDING'))));
 
     Widget financialSummary = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -906,9 +1060,7 @@ class _PaymentsContentState extends State<PaymentsContent> with WidgetsBindingOb
           style: TextStyle(
             fontSize: 22,
             fontWeight: FontWeight.w800,
-            color: isUnderReview
-                ? Colors.orange.shade800
-                : (isPaid ? Colors.green.shade700 : Colors.red.shade700),
+            color: amountColor,
           ),
         ),
         const SizedBox(height: 6),
@@ -928,7 +1080,13 @@ class _PaymentsContentState extends State<PaymentsContent> with WidgetsBindingOb
             runSpacing: 4,
             children: [
               Text('${AppLocalizations.of(context)?.totalAmountUpper ?? 'TOTAL'}: ${taxVal.toStringAsFixed(0)}', style: const TextStyle(fontSize: 12, color: Colors.black54, fontWeight: FontWeight.w500)),
-              Text('${AppLocalizations.of(context)?.pendingUpper ?? 'PENDING'}: ${balanceVal.toStringAsFixed(0)}', style: TextStyle(fontSize: 12, color: balanceVal > 0 ? Colors.red.shade600 : Colors.black54, fontWeight: FontWeight.w500)),
+              if (isSettledPartial)
+                Text(
+                  'SETTLED (BAL. THEN: ${balanceVal.toStringAsFixed(0)})',
+                  style: TextStyle(fontSize: 12, color: Colors.teal.shade700, fontWeight: FontWeight.w600),
+                )
+              else
+                Text('${AppLocalizations.of(context)?.pendingUpper ?? 'PENDING'}: ${balanceVal.toStringAsFixed(0)}', style: TextStyle(fontSize: 12, color: balanceVal > 0 ? Colors.red.shade600 : Colors.black54, fontWeight: FontWeight.w500)),
             ],
           )
       ],
@@ -945,16 +1103,6 @@ class _PaymentsContentState extends State<PaymentsContent> with WidgetsBindingOb
       ],
     );
 
-    final Color badgeBg = isUnderReview
-        ? Colors.orange.shade50
-        : (isPaid ? Colors.green.shade50 : Colors.red.shade50);
-    final Color badgeBorder = isUnderReview
-        ? Colors.orange.shade300
-        : (isPaid ? Colors.green.shade200 : Colors.red.shade200);
-    final Color badgeFg = isUnderReview
-        ? Colors.orange.shade800
-        : (isPaid ? Colors.green.shade700 : Colors.red.shade700);
-
     Widget statusBadge = Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
       decoration: BoxDecoration(color: badgeBg, borderRadius: BorderRadius.circular(20), border: Border.all(color: badgeBorder)),
@@ -962,17 +1110,13 @@ class _PaymentsContentState extends State<PaymentsContent> with WidgetsBindingOb
         mainAxisSize: MainAxisSize.min,
         children: [
           Icon(
-            isRejected
-                ? Icons.cancel_outlined
-                : (isUnderReview ? Icons.hourglass_top_rounded : (isPaid ? Icons.check_circle : Icons.pending)),
+            statusIcon,
             size: 14,
             color: badgeFg,
           ),
           const SizedBox(width: 6),
           Text(
-            isRejected
-                ? 'REJECTED'
-                : (isUnderReview ? 'UNDER REVIEW' : (isPaid ? (AppLocalizations.of(context)?.paidUpper ?? 'PAID') : (AppLocalizations.of(context)?.pendingUpper ?? 'PENDING'))),
+            desktopStatusLabel,
             style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: badgeFg, letterSpacing: 0.5),
           ),
         ],
@@ -1057,18 +1201,13 @@ class _PaymentsContentState extends State<PaymentsContent> with WidgetsBindingOb
     );
 
     if (isMobile) {
-      final Color accentColor = isUnderReview
-          ? Colors.orange.shade600
-          : (isPaid ? Colors.green.shade500 : Colors.red.shade500);
-      final IconData statusIcon = isRejected
+      final Color accentColor = leftAccentColor;
+      final IconData mobileStatusIcon = isRejected
           ? Icons.cancel_outlined
-          : (isUnderReview ? Icons.hourglass_top_rounded : (isPaid ? Icons.check_circle_outline : Icons.receipt_long));
-      final String statusLabel = isRejected
-          ? 'REJECTED'
-          : (isUnderReview ? 'UNDER REVIEW' : (isPaid ? (AppLocalizations.of(context)?.paidUpper ?? 'PAID') : (AppLocalizations.of(context)?.pendingUpper ?? 'PENDING')));
-      final Color amountColor = isUnderReview
-          ? Colors.orange.shade800
-          : (isPaid ? Colors.green.shade700 : Colors.red.shade700);
+          : (isUnderReview
+              ? Icons.hourglass_top_rounded
+              : (isPaid || isHistoricalPartial ? Icons.check_circle_outline : Icons.receipt_long));
+      final String statusLabel = mobileStatusLabel;
       final String subtitleText = '$date • $paymentDetails${dues != '-' ? ' • Due $dues' : ''}';
       final String rejectReason = isRejected ? (r['reject_reason'] ?? '').toString().trim() : '';
 
@@ -1097,7 +1236,7 @@ class _PaymentsContentState extends State<PaymentsContent> with WidgetsBindingOb
                       shape: BoxShape.circle,
                       border: Border.all(color: badgeBorder),
                     ),
-                    child: Icon(statusIcon, size: 18, color: badgeFg),
+                    child: Icon(mobileStatusIcon, size: 18, color: badgeFg),
                   ),
                   const SizedBox(width: 12),
                   Expanded(
@@ -1117,7 +1256,15 @@ class _PaymentsContentState extends State<PaymentsContent> with WidgetsBindingOb
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                         ),
-                        if (!isRejected && !isUnderReview && balanceVal > 0) ...[
+                        if (!isRejected && !isUnderReview && isSettledPartial) ...[
+                          const SizedBox(height: 2),
+                          Text(
+                            'Total: ₹${taxVal.toStringAsFixed(0)} • Settled',
+                            style: TextStyle(fontSize: 11, color: Colors.teal.shade700, fontWeight: FontWeight.w600),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ] else if (!isRejected && !isUnderReview && balanceVal > 0) ...[
                           const SizedBox(height: 2),
                           Text(
                             'Total: ₹${taxVal.toStringAsFixed(0)} • Bal: ₹${balanceVal.toStringAsFixed(0)}',
@@ -1247,9 +1394,7 @@ class _PaymentsContentState extends State<PaymentsContent> with WidgetsBindingOb
           decoration: BoxDecoration(
             border: Border(
               left: BorderSide(
-                color: isUnderReview
-                    ? Colors.orange.shade600
-                    : (isPaid ? Colors.green.shade500 : Colors.red.shade500),
+                color: leftAccentColor,
                 width: 4,
               ),
             ),
@@ -2267,7 +2412,9 @@ class _PaymentsContentState extends State<PaymentsContent> with WidgetsBindingOb
   }
 
   Widget _buildReceiptsHistorySection(List<dynamic> receipts, Map<String, dynamic> memberData, bool isMobile) {
-    int visibleCount = receipts.length;
+    final sortedReceipts = _sortReceiptsNewestFirst(receipts);
+    final fullyPaidKeys = _computeFullyPaidEventKeys(sortedReceipts);
+    int visibleCount = sortedReceipts.length;
 
     return Container(
       decoration: BoxDecoration(
@@ -2312,7 +2459,7 @@ class _PaymentsContentState extends State<PaymentsContent> with WidgetsBindingOb
               ],
             ),
           ),
-          if (receipts.isEmpty)
+          if (sortedReceipts.isEmpty)
             const Padding(
               padding: EdgeInsets.all(32),
               child: Center(child: Text('No payment receipts found.', style: TextStyle(color: Colors.black45))),
@@ -2321,7 +2468,9 @@ class _PaymentsContentState extends State<PaymentsContent> with WidgetsBindingOb
             Padding(
               padding: isMobile ? const EdgeInsets.symmetric(vertical: 4) : const EdgeInsets.all(16.0),
               child: Column(
-                children: receipts.map((r) => _buildReceiptCardItem(r, memberData, isMobile)).toList(),
+                children: sortedReceipts
+                    .map((r) => _buildReceiptCardItem(r, memberData, isMobile, fullyPaidEventKeys: fullyPaidKeys))
+                    .toList(),
               ),
             ),
         ],

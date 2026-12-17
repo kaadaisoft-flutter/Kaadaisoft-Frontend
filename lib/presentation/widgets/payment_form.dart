@@ -13,6 +13,7 @@ import '../../utils/bank_list.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 import 'custom_dropdown_search.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../../l10n/app_localizations.dart';
 class PaymentForm extends StatefulWidget {
   final Map<String, dynamic> memberData;
   final VoidCallback onPaymentSuccess;
@@ -33,6 +34,10 @@ class PaymentForm extends StatefulWidget {
 
 class _PaymentFormState extends State<PaymentForm> {
   final _formKey = GlobalKey<FormState>();
+
+  bool get _isTa => Localizations.localeOf(context).languageCode == 'ta';
+  AppLocalizations? get _loc => AppLocalizations.of(context);
+  String _t(String en, String ta) => _isTa ? ta : en;
   
   // Controllers
   final _amountController = TextEditingController();
@@ -616,7 +621,7 @@ class _PaymentFormState extends State<PaymentForm> {
                   const SizedBox(width: 12),
                   Expanded(
                     child: Text(
-                      'My Payment Details', 
+                      _loc?.myPaymentDetails ?? 'My Payment Details',
                       style: TextStyle(
                         fontSize: isMobile ? 18 : 22, 
                         fontWeight: FontWeight.bold, 
@@ -674,7 +679,12 @@ class _PaymentFormState extends State<PaymentForm> {
                   child: ElevatedButton.icon(
                     onPressed: _isLoading ? null : _saveReceipt,
                     icon: _isLoading ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white)) : const Icon(Icons.check_circle_outline),
-                    label: Text(_isLoading ? 'Saving...' : 'Save Receipt', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+                    label: Text(
+                      _isLoading
+                          ? (_loc?.savingBtn ?? 'Saving...')
+                          : (_loc?.saveReceiptBtn ?? 'Save Receipt'),
+                      style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                    ),
                     style: ElevatedButton.styleFrom(
                       backgroundColor: const Color(0xFF5D1712),
                       foregroundColor: Colors.white,
@@ -739,20 +749,20 @@ class _PaymentFormState extends State<PaymentForm> {
     final address = addressParts.join(', ');
 
     return _buildCard(
-      title: 'My Info',
+      title: _loc?.myInfo ?? 'My Info',
       icon: Icons.person_outline,
       isMobile: isMobile,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          _infoRow('Name:', widget.memberData['Name']?.toString() ?? 'N/A', isBold: true),
+          _infoRow(_loc?.nameLabelShort ?? 'Name:', widget.memberData['Name']?.toString() ?? 'N/A', isBold: true),
           const SizedBox(height: 10),
-          _infoRow('ID:', widget.memberData['Familymembershipid']?.toString() ?? 'N/A', color: const Color(0xFF5D1712), isBold: true),
+          _infoRow(_loc?.idLabelShort ?? 'ID:', widget.memberData['Familymembershipid']?.toString() ?? 'N/A', color: const Color(0xFF5D1712), isBold: true),
           const SizedBox(height: 10),
           Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Text('Address:', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: Color(0xFF64748B))),
+              Text(_loc?.addressLabelShort ?? 'Address:', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: Color(0xFF64748B))),
               const SizedBox(height: 4),
               Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -804,13 +814,13 @@ class _PaymentFormState extends State<PaymentForm> {
     }
 
     return _buildCard(
-      title: 'Event Info',
+      title: _loc?.eventInfo ?? 'Event Info',
       icon: Icons.event_note_outlined,
       isMobile: isMobile,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text('Event Year', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: const Color(0xFF64748B))),
+          Text(_t('Event Year', 'விசேஷ ஆண்டு'), style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Color(0xFF64748B))),
           const SizedBox(height: 6),
           if (isEventLocked && widget.initialYear != null)
             Container(
@@ -856,7 +866,7 @@ class _PaymentFormState extends State<PaymentForm> {
               },
             ),
           const SizedBox(height: 16),
-          const Text('Event', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: const Color(0xFF64748B))),
+          Text(_t('Event', 'விசேஷம்'), style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Color(0xFF64748B))),
           const SizedBox(height: 6),
           if (isEventLocked)
             Container(
@@ -921,7 +931,7 @@ class _PaymentFormState extends State<PaymentForm> {
             ),
           ],
           const SizedBox(height: 16),
-          _buildFieldLabel('Pay Amount *'),
+          _buildFieldLabel(_loc?.payAmountLabel ?? 'Pay Amount *'),
           const SizedBox(height: 6),
           TextFormField(
             controller: _amountController,
@@ -962,7 +972,7 @@ class _PaymentFormState extends State<PaymentForm> {
                 const Icon(Icons.calendar_today, size: 14, color: Color(0xFF64748B)),
                 const SizedBox(width: 10),
                 Expanded(
-                  child: Text('Date: ${DateFormat('dd MMM yyyy').format(DateTime.now())}', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: Color(0xFF2D1B18))),
+                  child: Text('${_loc?.dateLabel ?? 'Date: '}${DateFormat('dd MMM yyyy').format(DateTime.now())}', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: Color(0xFF2D1B18))),
                 ),
               ],
             ),
@@ -974,7 +984,7 @@ class _PaymentFormState extends State<PaymentForm> {
 
   Widget _buildSummaryCard(bool isMobile) {
     return _buildCard(
-      title: 'Rs Summary',
+      title: _loc?.rsSummary ?? 'Rs Summary',
       icon: Icons.summarize_outlined,
       isMobile: isMobile,
       child: _isSummaryLoading 
@@ -984,42 +994,42 @@ class _PaymentFormState extends State<PaymentForm> {
                 children: [
                   Row(
                     children: [
-                      Expanded(child: _summaryRow('Total Amount', _totalAmount, Colors.black87)),
+                      Expanded(child: _summaryRow(_loc?.totalAmountLabel ?? 'Total Amount', _totalAmount, Colors.black87)),
                       const SizedBox(width: 12),
-                      Expanded(child: _summaryRow('Already Paid', _alreadyPaid, Colors.green)),
+                      Expanded(child: _summaryRow(_loc?.alreadyPaidLabel ?? 'Already Paid', _alreadyPaid, Colors.green)),
                     ],
                   ),
                   const SizedBox(height: 12),
                   if (_pendingAmount > 0)
                     Row(
                       children: [
-                        Expanded(child: _summaryRow('Pending Verification', _pendingAmount, const Color(0xFFE65100))),
+                        Expanded(child: _summaryRow(_t('Pending Verification', 'சரிபார்ப்பு நிலுவையில்'), _pendingAmount, const Color(0xFFE65100))),
                         const SizedBox(width: 12),
-                        Expanded(child: _summaryRow('Balance Amount', _balance, Colors.red, isBold: true)),
+                        Expanded(child: _summaryRow(_t('Balance Amount', 'மீதத் தொகை'), _balance, Colors.red, isBold: true, isBalance: true)),
                       ],
                     )
                   else
-                    _summaryRow('Balance Amount', _balance, Colors.red, isBold: true),
+                    _summaryRow(_t('Balance Amount', 'மீதத் தொகை'), _balance, Colors.red, isBold: true, isBalance: true),
                 ],
               )
             : Column(
                 children: [
-                  _summaryRow('Total Amount', _totalAmount, Colors.black87),
+                  _summaryRow(_loc?.totalAmountLabel ?? 'Total Amount', _totalAmount, Colors.black87),
                   const Divider(height: 24),
-                  _summaryRow('Already Paid', _alreadyPaid, Colors.green),
+                  _summaryRow(_loc?.alreadyPaidLabel ?? 'Already Paid', _alreadyPaid, Colors.green),
                   if (_pendingAmount > 0) ...[
                     const Divider(height: 24),
-                    _summaryRow('Pending Verification', _pendingAmount, const Color(0xFFE65100)),
+                    _summaryRow(_t('Pending Verification', 'சரிபார்ப்பு நிலுவையில்'), _pendingAmount, const Color(0xFFE65100)),
                   ],
                   const Divider(height: 24),
-                  _summaryRow('Balance Amount', _balance, Colors.red, isBold: true),
+                  _summaryRow(_t('Balance Amount', 'மீதத் தொகை'), _balance, Colors.red, isBold: true, isBalance: true),
                 ],
               ),
     );
   }
 
-  Widget _summaryRow(String label, int amount, Color color, {bool isBold = false}) {
-    bool isInvalid = label == 'Balance Amount' && amount < 0;
+  Widget _summaryRow(String label, int amount, Color color, {bool isBold = false, bool isBalance = false}) {
+    bool isInvalid = isBalance && amount < 0;
     
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -1058,7 +1068,7 @@ class _PaymentFormState extends State<PaymentForm> {
 
   Widget _buildPaymentMethodCard(bool isMobile) {
     return _buildCard(
-      title: 'Payment Method',
+      title: _loc?.paymentMethodLabel ?? 'Payment Method',
       icon: Icons.payments_outlined,
       isMobile: isMobile,
       child: Column(
@@ -1098,12 +1108,12 @@ class _PaymentFormState extends State<PaymentForm> {
               ),
             ),
           if (_autoValidate && _paymentMethod == null)
-            const Padding(
-              padding: EdgeInsets.only(top: 10),
+            Padding(
+              padding: const EdgeInsets.only(top: 10),
               child: Center(
                 child: Text(
-                  'Please select a payment method',
-                  style: TextStyle(color: Colors.red, fontSize: 12),
+                  _t('Please select a payment method', 'தயவுசெய்து கட்டண முறையைத் தேர்ந்தெடுக்கவும்'),
+                  style: const TextStyle(color: Colors.red, fontSize: 12),
                 ),
               ),
             ),
@@ -1120,7 +1130,7 @@ class _PaymentFormState extends State<PaymentForm> {
                 Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    _buildFieldLabel('Transfer Type *'),
+                    _buildFieldLabel(_t('Transfer Type *', 'பரிமாற்ற வகை *')),
                     const SizedBox(height: 6),
                     CustomDropdownSearch(
                       label: '',
@@ -1139,7 +1149,7 @@ class _PaymentFormState extends State<PaymentForm> {
               Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  _buildFieldLabel('Choose Bank *'),
+                  _buildFieldLabel(_loc?.chooseBankLabel ?? 'Choose Bank *'),
                   const SizedBox(height: 6),
                   InkWell(
                     onTap: _showBankSearchDialog,
@@ -1148,7 +1158,7 @@ class _PaymentFormState extends State<PaymentForm> {
                         focusNode: _bankFocus,
                         controller: TextEditingController(text: _selectedBank ?? ''),
                         decoration: InputDecoration(
-                          hintText: 'Choose bank',
+                          hintText: _loc?.chooseBankTitle ?? 'Choose bank',
                           hintStyle: const TextStyle(fontSize: 13),
                           contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
                           border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
@@ -1163,7 +1173,7 @@ class _PaymentFormState extends State<PaymentForm> {
               ),
               if (_showOtherBank) ...[
                 const SizedBox(height: 16),
-                _textField('Other Bank Name *', _otherBankController, focusNode: _otherBankFocus),
+                _textField(_loc?.otherBankNameLabel ?? 'Other Bank Name *', _otherBankController, focusNode: _otherBankFocus),
               ],
               const SizedBox(height: 16),
             ],
@@ -1241,7 +1251,7 @@ class _PaymentFormState extends State<PaymentForm> {
                     Container(
                       constraints: const BoxConstraints(maxWidth: 400),
                       child: _textField(
-                        'UPI Transaction ID *',
+                        _loc?.upiTransactionIdLabel ?? 'UPI Transaction ID *',
                         _upiIdController,
                         focusNode: _upiIdFocus,
                         maxLength: 12,
@@ -1262,7 +1272,7 @@ class _PaymentFormState extends State<PaymentForm> {
 
             if (_paymentMethod == 'Bank') ...[
               _textField(
-                'Transaction ID / UTR Number *',
+                _t('Transaction ID / UTR Number *', 'பரிவர்த்தனை ஐடி / UTR எண் *'),
                 _refNoController,
                 focusNode: _refNoFocus,
                 maxLength: 30,
@@ -1297,7 +1307,7 @@ class _PaymentFormState extends State<PaymentForm> {
             if (_paymentMethod == 'Cheque') ...[
               if (isMobile) ...[
                 _textField(
-                  'Cheque Number *',
+                  _loc?.chequeNumberLabel ?? 'Cheque Number *',
                   _chequeNoController,
                   focusNode: _chequeNoFocus,
                   maxLength: 30,
@@ -1312,7 +1322,7 @@ class _PaymentFormState extends State<PaymentForm> {
                 ),
                 const SizedBox(height: 16),
                 _textField(
-                  'Cheque Amount (₹) *',
+                  _t('Cheque Amount (₹) *', 'காசோலை தொகை (₹) *'),
                   _chequeAmountController,
                   focusNode: _chequeAmountFocus,
                   keyboardType: const TextInputType.numberWithOptions(decimal: true),
@@ -1334,7 +1344,7 @@ class _PaymentFormState extends State<PaymentForm> {
                   children: [
                     Expanded(
                       child: _textField(
-                        'Cheque Number *',
+                        _loc?.chequeNumberLabel ?? 'Cheque Number *',
                         _chequeNoController,
                         focusNode: _chequeNoFocus,
                         maxLength: 30,
@@ -1351,7 +1361,7 @@ class _PaymentFormState extends State<PaymentForm> {
                     const SizedBox(width: 16),
                     Expanded(
                       child: _textField(
-                        'Cheque Amount (₹) *',
+                        _t('Cheque Amount (₹) *', 'காசோலை தொகை (₹) *'),
                         _chequeAmountController,
                         focusNode: _chequeAmountFocus,
                         keyboardType: const TextInputType.numberWithOptions(decimal: true),
@@ -1380,21 +1390,21 @@ class _PaymentFormState extends State<PaymentForm> {
   }
 
   Widget _buildImagePicker() {
-    String titleText = 'Upload Receipt ';
-    String subtitleText = 'Tap to upload receipt (PDF, JPG, JPEG, PNG, WEBP)';
+    String titleText = _t('Upload Receipt ', 'ரசீதை பதிவேற்றவும் ');
+    String subtitleText = _t('Tap to upload receipt (PDF, JPG, JPEG, PNG, WEBP)', 'ரசீதைப் பதிவேற்ற தட்டவும் (PDF, JPG, JPEG, PNG, WEBP)');
     bool isRequired = true;
 
     if (_paymentMethod == 'Cheque') {
-      titleText = 'Upload Cheque Image ';
-      subtitleText = 'Tap to upload valid cheque image (PDF, JPG, JPEG, PNG, WEBP)';
+      titleText = _t('Upload Cheque Image ', 'காசோலை படத்தை பதிவேற்றவும் ');
+      subtitleText = _t('Tap to upload valid cheque image (PDF, JPG, JPEG, PNG, WEBP)', 'செல்லுபடியாகும் காசோலை படத்தைப் பதிவேற்ற தட்டவும் (PDF, JPG, JPEG, PNG, WEBP)');
       isRequired = true;
     } else if (_paymentMethod == 'UPI') {
-      titleText = 'Upload UPI Payment Receipt ';
-      subtitleText = 'Tap to upload payment receipt (PDF, JPG, JPEG, PNG, WEBP)';
+      titleText = _t('Upload UPI Payment Receipt ', 'UPI கட்டண ரசீதை பதிவேற்றவும் ');
+      subtitleText = _t('Tap to upload payment receipt (PDF, JPG, JPEG, PNG, WEBP)', 'கட்டண ரசீதைப் பதிவேற்ற தட்டவும் (PDF, JPG, JPEG, PNG, WEBP)');
       isRequired = true;
     } else if (_paymentMethod == 'Bank') {
-      titleText = 'Upload Payment Receipt / Deposit Slip ';
-      subtitleText = 'Tap to upload payment receipt or deposit slip (PDF, JPG, JPEG, PNG, WEBP)';
+      titleText = _t('Upload Payment Receipt / Deposit Slip ', 'கட்டண ரசீது / வைப்பு சீட்டை பதிவேற்றவும் ');
+      subtitleText = _t('Tap to upload payment receipt or deposit slip (PDF, JPG, JPEG, PNG, WEBP)', 'கட்டண ரசீது அல்லது வைப்பு சீட்டைப் பதிவேற்ற தட்டவும் (PDF, JPG, JPEG, PNG, WEBP)');
       isRequired = true;
     }
 
@@ -1644,6 +1654,11 @@ class _PaymentFormState extends State<PaymentForm> {
 
   Widget _methodRadio(String value, IconData icon, {bool expand = false}) {
     bool isSelected = _paymentMethod == value;
+    String displayLabel = value;
+    if (value == 'Bank') displayLabel = _loc?.bankMethod ?? 'Bank';
+    else if (value == 'Cheque') displayLabel = _loc?.chequeMethod ?? 'Cheque';
+    else if (value == 'UPI') displayLabel = _loc?.upiMethod ?? 'UPI';
+    else if (value == 'Cash') displayLabel = _loc?.cashMethod ?? 'Cash';
     return InkWell(
       onTap: () => _handlePaymentMethodChange(value),
       borderRadius: BorderRadius.circular(8),
@@ -1674,14 +1689,14 @@ class _PaymentFormState extends State<PaymentForm> {
             if (expand)
               Expanded(
                 child: Text(
-                  value,
+                  displayLabel,
                   style: TextStyle(fontSize: 13, fontWeight: isSelected ? FontWeight.bold : FontWeight.w500, color: isSelected ? const Color(0xFF2D1B18) : const Color(0xFF64748B)),
                   overflow: TextOverflow.ellipsis,
                 ),
               )
             else
               Text(
-                value,
+                displayLabel,
                 style: TextStyle(fontSize: 14, fontWeight: isSelected ? FontWeight.bold : FontWeight.w500, color: isSelected ? const Color(0xFF2D1B18) : const Color(0xFF64748B)),
               ),
           ],
@@ -1746,7 +1761,7 @@ class _PaymentFormState extends State<PaymentForm> {
     Widget receiverTypeDropdown = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        _buildFieldLabel('Receiver Type *'),
+        _buildFieldLabel(_t('Receiver Type *', 'பெறுநர் வகை *')),
         const SizedBox(height: 6),
         CustomDropdownSearch(
           label: '',
@@ -1771,7 +1786,7 @@ class _PaymentFormState extends State<PaymentForm> {
       receiverDetailField = Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          _buildFieldLabel('Select Coordinator *'),
+          _buildFieldLabel(_t('Select Coordinator *', 'ஒருங்கிணைப்பாளரைத் தேர்ந்தெடுக்கவும் *')),
           const SizedBox(height: 6),
           _isLoadingCoordinators
               ? const SizedBox(height: 45, child: Center(child: CircularProgressIndicator(strokeWidth: 2)))
@@ -1801,7 +1816,7 @@ class _PaymentFormState extends State<PaymentForm> {
       receiverDetailField = Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          _buildFieldLabel('Select Manager *'),
+          _buildFieldLabel(_t('Select Manager *', 'மேலாளரைத் தேர்ந்தெடுக்கவும் *')),
           const SizedBox(height: 6),
           _isLoadingCoordinators
               ? const SizedBox(height: 45, child: Center(child: CircularProgressIndicator(strokeWidth: 2)))
@@ -1826,7 +1841,7 @@ class _PaymentFormState extends State<PaymentForm> {
       receiverDetailField = Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          _buildFieldLabel('Person Received the Money *'),
+          _buildFieldLabel(_t('Person Received the Money *', 'பணம் பெற்றவர் *')),
           const SizedBox(height: 6),
           TextFormField(
             controller: _receiverController,
@@ -1873,14 +1888,14 @@ class _PaymentFormState extends State<PaymentForm> {
               materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
             ),
             const SizedBox(width: 6),
-            const Expanded(child: Text('Confirm Details', style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: Color(0xFF059669)))),
+            Expanded(child: Text(_t('Confirm Details', 'விவரங்களை உறுதிப்படுத்துகிறேன்'), style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: Color(0xFF059669)))),
           ],
         ),
       ),
     );
 
     return _buildCard(
-      title: 'Receiver Info',
+      title: _t('Receiver Info', 'பெறுநர் தகவல்'),
       icon: Icons.person_add_alt_1_outlined,
       isMobile: isMobile,
       child: isMobile 
@@ -1928,10 +1943,10 @@ class _PaymentFormState extends State<PaymentForm> {
             children: [
               const Icon(Icons.account_balance, size: 18, color: Color(0xFF5D1712)),
               const SizedBox(width: 8),
-              const Expanded(
+              Expanded(
                 child: Text(
-                  'Beneficiary Bank Details',
-                  style: TextStyle(
+                  _t('Beneficiary Bank Details', 'பயனாளி வங்கி விவரங்கள்'),
+                  style: const TextStyle(
                     fontSize: 14,
                     fontWeight: FontWeight.bold,
                     color: Color(0xFF5D1712),
@@ -1951,7 +1966,7 @@ class _PaymentFormState extends State<PaymentForm> {
                     Icon(Icons.verified, size: 13, color: Colors.green.shade700),
                     const SizedBox(width: 4),
                     Text(
-                      'Verified',
+                      _t('Verified', 'சரிபார்க்கப்பட்டது'),
                       style: TextStyle(
                         fontSize: 11,
                         fontWeight: FontWeight.w600,
@@ -1964,18 +1979,21 @@ class _PaymentFormState extends State<PaymentForm> {
             ],
           ),
           const SizedBox(height: 6),
-          const Text(
-            'Please transfer the payment to the official account below and enter your transaction details.',
-            style: TextStyle(fontSize: 12, color: Color(0xFF64748B)),
+          Text(
+            _t(
+              'Please transfer the payment to the official account below and enter your transaction details.',
+              'கீழே உள்ள அதிகாரப்பூர்வ கணக்கிற்கு கட்டணத்தை மாற்றி, உங்கள் பரிவர்த்தனை விவரங்களை உள்ளிடவும்.',
+            ),
+            style: const TextStyle(fontSize: 12, color: Color(0xFF64748B)),
           ),
           const SizedBox(height: 12),
           const Divider(height: 1, color: Color(0xFFE6D5C3)),
           const SizedBox(height: 10),
-          _buildBankDetailRow('Bank Name', 'Indian Overseas Bank (IOB)', isMobile: isMobile),
-          _buildBankDetailRow('Account Holder Name', 'Poondurai Kadaikula Makkal Narpani Mandram', copyable: true, isMobile: isMobile),
-          _buildBankDetailRow('Account Number', '231602000022222', copyable: true, isMobile: isMobile, isMono: true),
-          _buildBankDetailRow('IFSC Code', 'IOBA0002316', copyable: true, isMobile: isMobile, isMono: true),
-          _buildBankDetailRow('UPI ID', 'kadaikulanarpanimandram@iob', copyable: true, isMobile: isMobile, isLast: true),
+          _buildBankDetailRow(_t('Bank Name', 'வங்கி பெயர்'), 'Indian Overseas Bank (IOB)', isMobile: isMobile),
+          _buildBankDetailRow(_t('Account Holder Name', 'கணக்கு வைத்திருப்பவர் பெயர்'), 'Poondurai Kadaikula Makkal Narpani Mandram', copyable: true, isMobile: isMobile),
+          _buildBankDetailRow(_t('Account Number', 'கணக்கு எண்'), '231602000022222', copyable: true, isMobile: isMobile, isMono: true),
+          _buildBankDetailRow(_t('IFSC Code', 'IFSC குறியீடு'), 'IOBA0002316', copyable: true, isMobile: isMobile, isMono: true),
+          _buildBankDetailRow(_t('UPI ID', 'UPI ஐடி'), 'kadaikulanarpanimandram@iob', copyable: true, isMobile: isMobile, isLast: true),
         ],
       ),
     );
@@ -2002,10 +2020,10 @@ class _PaymentFormState extends State<PaymentForm> {
                 children: [
                   const Icon(Icons.article_outlined, size: 18, color: Color(0xFF5D1712)),
                   const SizedBox(width: 8),
-                  const Expanded(
+                  Expanded(
                     child: Text(
-                      'Beneficiary & Cheque Payable Details',
-                      style: TextStyle(
+                      _t('Beneficiary & Cheque Payable Details', 'பயனாளி & காசோலை செலுத்தும் விவரங்கள்'),
+                      style: const TextStyle(
                         fontSize: 14,
                         fontWeight: FontWeight.bold,
                         color: Color(0xFF5D1712),
@@ -2025,7 +2043,7 @@ class _PaymentFormState extends State<PaymentForm> {
                         Icon(Icons.verified, size: 13, color: Colors.green.shade700),
                         const SizedBox(width: 4),
                         Text(
-                          'Verified',
+                          _t('Verified', 'சரிபார்க்கப்பட்டது'),
                           style: TextStyle(
                             fontSize: 11,
                             fontWeight: FontWeight.w600,
@@ -2038,19 +2056,22 @@ class _PaymentFormState extends State<PaymentForm> {
                 ],
               ),
               const SizedBox(height: 6),
-              const Text(
-                'Please issue an Account Payee (crossed) cheque in favor of the exact Cheque Payable Name below for your Pay Amount.',
-                style: TextStyle(fontSize: 12, color: Color(0xFF64748B)),
+              Text(
+                _t(
+                  'Please issue an Account Payee (crossed) cheque in favor of the exact Cheque Payable Name below for your Pay Amount.',
+                  'கீழே உள்ள காசோலை செலுத்த வேண்டிய பெயரில் உங்கள் செலுத்தும் தொகைக்கு Account Payee காசோலையை வழங்கவும்.',
+                ),
+                style: const TextStyle(fontSize: 12, color: Color(0xFF64748B)),
               ),
               const SizedBox(height: 12),
               const Divider(height: 1, color: Color(0xFFE6D5C3)),
               const SizedBox(height: 10),
-              _buildBankDetailRow('Cheque Payable Name', 'Poondurai Kadaikula Makkal Narpani Mandram', copyable: true, isMobile: isMobile),
-              _buildBankDetailRow('Account Holder Name', 'Poondurai Kadaikula Makkal Narpani Mandram', copyable: true, isMobile: isMobile),
-              _buildBankDetailRow('Bank Name', 'Indian Overseas Bank (IOB)', isMobile: isMobile),
-              _buildBankDetailRow('Account Number', '231602000022222', copyable: true, isMobile: isMobile, isMono: true),
-              _buildBankDetailRow('IFSC Code', 'IOBA0002316', copyable: true, isMobile: isMobile, isMono: true),
-              _buildBankDetailRow('Cheque Amount to Write', chequeAmtText, isMobile: isMobile, isLast: true),
+              _buildBankDetailRow(_t('Cheque Payable Name', 'காசோலை செலுத்த வேண்டிய பெயர்'), 'Poondurai Kadaikula Makkal Narpani Mandram', copyable: true, isMobile: isMobile),
+              _buildBankDetailRow(_t('Account Holder Name', 'கணக்கு வைத்திருப்பவர் பெயர்'), 'Poondurai Kadaikula Makkal Narpani Mandram', copyable: true, isMobile: isMobile),
+              _buildBankDetailRow(_t('Bank Name', 'வங்கி பெயர்'), 'Indian Overseas Bank (IOB)', isMobile: isMobile),
+              _buildBankDetailRow(_t('Account Number', 'கணக்கு எண்'), '231602000022222', copyable: true, isMobile: isMobile, isMono: true),
+              _buildBankDetailRow(_t('IFSC Code', 'IFSC குறியீடு'), 'IOBA0002316', copyable: true, isMobile: isMobile, isMono: true),
+              _buildBankDetailRow(_t('Cheque Amount to Write', 'காசோலையில் எழுத வேண்டிய தொகை'), chequeAmtText, isMobile: isMobile, isLast: true),
             ],
           ),
         );

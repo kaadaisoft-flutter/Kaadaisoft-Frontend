@@ -100,6 +100,10 @@ class _UpdateDetailsContentState extends State<UpdateDetailsContent> {
   TextEditingController _whatsappCtrl = TextEditingController();
 
   TextEditingController _emailCtrl = TextEditingController();
+  final GlobalKey<FormFieldState<String>> _emailFieldKey = GlobalKey<FormFieldState<String>>();
+  String? _emailServerError;
+  String? _lastEmailErrorValue;
+  String _lastCheckedEmail = '';
 
   TextEditingController _dobCtrl = TextEditingController();
 
@@ -477,6 +481,25 @@ class _UpdateDetailsContentState extends State<UpdateDetailsContent> {
     });
 
     _emailCtrl = TextEditingController(text: d['Email'] ?? '');
+    _lastCheckedEmail = _emailCtrl.text.trim().toLowerCase();
+    _emailCtrl.addListener(() {
+      final currentEmail = _emailCtrl.text.trim();
+      if (_emailServerError != null && currentEmail != _lastEmailErrorValue) {
+        setState(() {
+          _emailServerError = null;
+          _lastEmailErrorValue = null;
+        });
+        _emailFieldKey.currentState?.validate();
+      }
+      if (currentEmail.isNotEmpty &&
+          RegExp(r'^[\w\.\-\+]+@([\w\-]+\.)+[\w\-]{2,4}$').hasMatch(currentEmail) &&
+          currentEmail.toLowerCase() != _lastCheckedEmail) {
+        _lastCheckedEmail = currentEmail.toLowerCase();
+        _checkEmailExistence(currentEmail);
+      } else if (currentEmail.isEmpty) {
+        _lastCheckedEmail = '';
+      }
+    });
 
     
 
@@ -794,7 +817,10 @@ class _UpdateDetailsContentState extends State<UpdateDetailsContent> {
 
         _allCountriesData = data;
 
-        _countryNames = _allCountriesData.map((c) => c['name'].toString()).toList();
+        _countryNames = _allCountriesData
+            .map((c) => c['name'].toString())
+            .where((c) => c.toLowerCase() != 'india')
+            .toList();
 
         
 
@@ -827,8 +853,10 @@ class _UpdateDetailsContentState extends State<UpdateDetailsContent> {
     final country = _allCountriesData.firstWhere((c) => c['name'] == countryName, orElse: () => null);
 
     setState(() {
-
-      _stateNames = country != null ? (country['states'] as List).map((s) => s['name'].toString()).toList() : [];
+      final states = country != null ? (country['states'] as List).map((s) => s['name'].toString()).toList() : <String>[];
+      _stateNames = countryName.toLowerCase() == 'india'
+          ? states.where((s) => s.toLowerCase() != 'tamil nadu').toList()
+          : states;
 
       if (resetSelection) {
 
@@ -1636,6 +1664,7 @@ class _UpdateDetailsContentState extends State<UpdateDetailsContent> {
               lowerErr.contains('phone') ||
               lowerErr.contains('mobile') ||
               lowerErr.contains('number');
+          final isEmailErr = lowerErr.contains('email');
 
           if (isPhoneErr) {
             setState(() {
@@ -1644,6 +1673,14 @@ class _UpdateDetailsContentState extends State<UpdateDetailsContent> {
             });
             WidgetsBinding.instance.addPostFrameCallback((_) {
               _phoneFieldKey.currentState?.validate();
+            });
+          } else if (isEmailErr) {
+            setState(() {
+              _emailServerError = err;
+              _lastEmailErrorValue = _emailCtrl.text.trim();
+            });
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              _emailFieldKey.currentState?.validate();
             });
           }
 
@@ -2126,15 +2163,7 @@ class _UpdateDetailsContentState extends State<UpdateDetailsContent> {
 
                 children: [
 
-                  const Text.rich(
-                    TextSpan(
-                      text: 'WhatsApp Number ',
-                      style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: _darkBrown),
-                      children: [
-                        TextSpan(text: '*', style: TextStyle(color: Colors.red)),
-                      ],
-                    ),
-                  ),
+                  _buildLabelText('WhatsApp Number *'),
 
                   Row(
 
@@ -4370,7 +4399,7 @@ class _UpdateDetailsContentState extends State<UpdateDetailsContent> {
       const SizedBox(height: 8),
 
       TextFormField(
-
+        key: identical(ctrl, _emailCtrl) ? _emailFieldKey : null,
         controller: ctrl,
 
         autovalidateMode: AutovalidateMode.onUserInteraction,
@@ -4423,6 +4452,7 @@ class _UpdateDetailsContentState extends State<UpdateDetailsContent> {
             final trimmedEmail = val.trim();
             if (RegExp(r'[A-Z]').hasMatch(trimmedEmail)) return 'Email must be in lowercase only';
             if (!RegExp(r'^[\w-\.]+@([\w-]+\.)+[\w-]{2,4}$').hasMatch(trimmedEmail)) return 'Invalid email';
+            if (identical(ctrl, _emailCtrl) && _emailServerError != null) return _emailServerError;
           }
 
           if (label.contains('Name') && !label.contains('Street') && !label.contains('Village')) {
@@ -4451,13 +4481,11 @@ class _UpdateDetailsContentState extends State<UpdateDetailsContent> {
           }
 
           if ((label.contains('Street Name') || label.contains('Full Address')) && val.trim().isNotEmpty) {
-
-            if (val.trim().length < 4) return 'Address is too short';
-
-            if (RegExp(r'^[^a-zA-Z0-9]+$').hasMatch(val.trim())) return 'Please enter a valid address';
-
-            if (!RegExp(r'[a-zA-Z]').hasMatch(val.trim())) return 'Must contain at least one letter';
-
+            final t = val.trim();
+            if (t.length < 4) return 'Address is too short';
+            if (RegExp(r'^[^a-zA-Z0-9]+$').hasMatch(t)) return 'Please enter a valid address';
+            if (!RegExp(r'^[a-zA-Z0-9\s,\.\-\/#\(\)&]+$').hasMatch(t)) return 'Please enter a valid address';
+            if (RegExp(r'[a-zA-Z]').allMatches(t).length < 2) return 'Please enter a valid address';
           }
 
           if ((label.toLowerCase().contains('pin code') || label.toLowerCase().contains('zip')) && val.isNotEmpty) {
@@ -4547,6 +4575,39 @@ class _UpdateDetailsContentState extends State<UpdateDetailsContent> {
           });
           WidgetsBinding.instance.addPostFrameCallback((_) {
             _phoneFieldKey.currentState?.validate();
+          });
+        }
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _checkEmailExistence(String email) async {
+    try {
+      final response = await http.post(
+        Uri.parse('${ApiConfig.baseUrl}/api/check-existence'),
+        headers: {'Content-Type': 'application/json'},
+        body: jsonEncode({
+          'email': email.trim(),
+          'exclude_id': int.tryParse((widget.userData['Id'] ?? widget.userId)?.toString() ?? ''),
+        }),
+      );
+      if (response.statusCode == 200 && mounted && _emailCtrl.text.trim() == email.trim()) {
+        final data = jsonDecode(response.body);
+        if (data['email_exists'] == true) {
+          setState(() {
+            _emailServerError = 'Email already registered';
+            _lastEmailErrorValue = email.trim();
+          });
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            _emailFieldKey.currentState?.validate();
+          });
+        } else if (_emailServerError != null) {
+          setState(() {
+            _emailServerError = null;
+            _lastEmailErrorValue = null;
+          });
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            _emailFieldKey.currentState?.validate();
           });
         }
       }
@@ -4700,7 +4761,7 @@ class _UpdateDetailsContentState extends State<UpdateDetailsContent> {
       const SizedBox(height: 8),
 
       TextFormField(
-
+        key: identical(ctrl, _emailCtrl) ? _emailFieldKey : null,
         controller: ctrl,
 
         readOnly: true,

@@ -78,6 +78,9 @@ class _UpdateFamilyMemberFormState extends State<UpdateFamilyMemberForm> {
   bool _phoneExists = false;
   String _initialPhone = '';
   final _phoneFieldKey = GlobalKey<FormFieldState>();
+  bool _emailExists = false;
+  String _initialEmail = '';
+  final _emailFieldKey = GlobalKey<FormFieldState<String>>();
   
   String? _selectedRelationship;
   String? _selectedGender;
@@ -213,6 +216,7 @@ class _UpdateFamilyMemberFormState extends State<UpdateFamilyMemberForm> {
     _attachNativeUnlockListeners();
     
     _initialPhone = widget.memberData['Phonenumber']?.toString().trim() ?? '';
+    _initialEmail = (widget.memberData['Email'] ?? '').toString().trim().toLowerCase();
     
     _phoneController.addListener(() {
       if (_whatsappSameAsPhone && _whatsappController.text != _phoneController.text) {
@@ -224,6 +228,18 @@ class _UpdateFamilyMemberFormState extends State<UpdateFamilyMemberForm> {
         _checkExistence(currentPhone);
       } else {
         if (_phoneExists) setState(() => _phoneExists = false);
+      }
+    });
+
+    _emailController.addListener(() {
+      final currentEmail = _emailController.text.trim();
+      if (currentEmail.isNotEmpty &&
+          RegExp(r'^[\w\.\-\+]+@([\w\-]+\.)+[\w\-]{2,4}$').hasMatch(currentEmail) &&
+          currentEmail.toLowerCase() != _initialEmail) {
+        _checkEmailExistence(currentEmail);
+      } else if (_emailExists) {
+        setState(() => _emailExists = false);
+        _emailFieldKey.currentState?.validate();
       }
     });
   }
@@ -344,6 +360,36 @@ class _UpdateFamilyMemberFormState extends State<UpdateFamilyMemberForm> {
       }
     } catch (e) {
       debugPrint('Error checking existence: $e');
+    }
+  }
+
+  Future<void> _checkEmailExistence(String email) async {
+    final trimmed = email.trim();
+    if (trimmed.isEmpty) {
+      if (_emailExists && mounted) {
+        setState(() => _emailExists = false);
+        _emailFieldKey.currentState?.validate();
+      }
+      return;
+    }
+    try {
+      final response = await http.post(
+        Uri.parse(ApiConfig.checkExistence),
+        headers: {'Content-Type': 'application/json'},
+        body: jsonEncode({
+          'email': trimmed,
+          'exclude_id': widget.memberData['Id'],
+        }),
+      );
+      if (response.statusCode == 200 && mounted) {
+        final data = jsonDecode(response.body);
+        setState(() {
+          _emailExists = data['email_exists'] ?? false;
+          _emailFieldKey.currentState?.validate();
+        });
+      }
+    } catch (e) {
+      debugPrint('Error checking email existence: $e');
     }
   }
 
@@ -520,7 +566,7 @@ class _UpdateFamilyMemberFormState extends State<UpdateFamilyMemberForm> {
       await _geoService.loadData();
     }
     setState(() {
-      _countryNames = _geoService.countryNames;
+      _countryNames = _geoService.countryNames.where((c) => c.toLowerCase() != 'india').toList();
     });
   }
 
@@ -758,7 +804,23 @@ class _UpdateFamilyMemberFormState extends State<UpdateFamilyMemberForm> {
                         _buildDropdownField('Blood Group *', _bloodGroups, _selectedBloodGroup, (v) => setState(() => _selectedBloodGroup = v)),
                       ]),
                       _buildResponsiveRow(isMobile, [
-                        _buildInputField('Email', _emailController, maxLength: 100),
+                        _buildInputField(
+                          'Email',
+                          _emailController,
+                          keyboardType: TextInputType.emailAddress,
+                          maxLength: 100,
+                          fieldKey: _emailFieldKey,
+                          validator: (v) {
+                            final val = (v ?? '').trim();
+                            if (val.isEmpty) return null;
+                            if (val.contains(RegExp(r'[A-Z]'))) return 'Email must be in lowercase only';
+                            if (!RegExp(r'^[\w\.\-\+]+@([\w\-]+\.)+[\w\-]{2,4}$').hasMatch(val)) {
+                              return 'Please enter a valid email address';
+                            }
+                            if (_emailExists) return 'Email already registered';
+                            return null;
+                          },
+                        ),
                         _buildWhatsAppField(),
                         _buildRadioField('Married *', ['Yes', 'No'], _selectedMarried, _checkMarriedAgeValidation),
                       ]),
@@ -1592,9 +1654,11 @@ class _UpdateFamilyMemberFormState extends State<UpdateFamilyMemberForm> {
             }
           }
           if ((label.contains('Street Name') || label.contains('Full Address')) && val.trim().isNotEmpty) {
-            if (val.trim().length < 4) return 'Address is too short';
-            if (RegExp(r'^[^a-zA-Z0-9]+$').hasMatch(val.trim())) return 'Please enter a valid address';
-            if (!RegExp(r'[a-zA-Z]').hasMatch(val.trim())) return 'Must contain at least one letter';
+            final t = val.trim();
+            if (t.length < 4) return 'Address is too short';
+            if (RegExp(r'^[^a-zA-Z0-9]+$').hasMatch(t)) return 'Please enter a valid address';
+            if (!RegExp(r'^[a-zA-Z0-9\s,\.\-\/#\(\)&]+$').hasMatch(t)) return 'Please enter a valid address';
+            if (RegExp(r'[a-zA-Z]').allMatches(t).length < 2) return 'Please enter a valid address';
           }
           if ((label.contains('Education') || label.contains('Profession')) && val.trim().isNotEmpty) {
             final t = val.trim();
@@ -2676,12 +2740,19 @@ class _UpdateFamilyMemberFormState extends State<UpdateFamilyMemberForm> {
   }
 
   Future<void> _submit() async {
+    final currentEmail = _emailController.text.trim();
+    if (currentEmail.isNotEmpty && currentEmail.toLowerCase() != _initialEmail) {
+      await _checkEmailExistence(currentEmail);
+    }
     final isFormValid = _formKey.currentState!.validate();
     final hasPhoto = _hasValidMemberPhoto;
     if (!hasPhoto) {
       setState(() => _photoError = true);
     }
-    if (!isFormValid || _phoneExists) return;
+    if (!isFormValid || _phoneExists || _emailExists) {
+      _emailFieldKey.currentState?.validate();
+      return;
+    }
     if (!hasPhoto) {
       final isTa = Localizations.localeOf(context).languageCode == 'ta';
       showStatusDialog(
@@ -2910,6 +2981,11 @@ class _UpdateFamilyMemberFormState extends State<UpdateFamilyMemberForm> {
             _phoneExists = true;
           });
           _phoneFieldKey.currentState?.validate();
+        } else if (errorMsg.toLowerCase().contains('email')) {
+          setState(() {
+            _emailExists = true;
+          });
+          _emailFieldKey.currentState?.validate();
         }
         if (mounted) showStatusDialog(context, title: 'Error', message: errorMsg, type: DialogType.error);
       }
@@ -2933,7 +3009,7 @@ class _UpdateFamilyMemberFormState extends State<UpdateFamilyMemberForm> {
       else if (baseLabel == 'Gender') translatedLabel = loc.genderHeader ?? baseLabel;
       else if (baseLabel == 'Blood Group') translatedLabel = loc.bloodGroupLabel ?? baseLabel;
       else if (baseLabel == 'Email') translatedLabel = loc.emailLabel ?? baseLabel;
-      else if (baseLabel == 'WhatsApp Number') translatedLabel = loc.whatsappNumberLabel ?? baseLabel;
+      else if (baseLabel == 'WhatsApp Number' || baseLabel == 'WhatsApp') translatedLabel = loc.whatsappNumberLabel ?? baseLabel;
       else if (baseLabel == 'Married') translatedLabel = loc.marriedStatusLabel ?? baseLabel;
       else if (baseLabel == 'Alive Status') translatedLabel = loc.aliveStatusLabel ?? baseLabel;
       else if (baseLabel == 'Valuvu') translatedLabel = loc.valuvuLabel ?? baseLabel;

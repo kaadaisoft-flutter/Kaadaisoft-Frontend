@@ -495,13 +495,16 @@ class AddFamilyMemberFormState extends State<AddFamilyMemberForm> {
       await _geoService.loadData();
     }
     setState(() {
-      _countryNames = _geoService.countryNames;
+      _countryNames = _geoService.countryNames.where((c) => c.toLowerCase() != 'india').toList();
     });
   }
 
   void _updateStates(String countryName) {
     setState(() {
-      _stateNames = _geoService.getStates(countryName);
+      final states = _geoService.getStates(countryName);
+      _stateNames = countryName.toLowerCase() == 'india'
+          ? states.where((s) => s.toLowerCase() != 'tamil nadu').toList()
+          : states;
     });
   }
 
@@ -1554,9 +1557,11 @@ class AddFamilyMemberFormState extends State<AddFamilyMemberForm> {
               if (!RegExp(r'^[a-zA-Z0-9\s\.\-\/\(\)&,]+$').hasMatch(t)) return 'Only letters, spaces, and standard punctuation (., -, /, &) allowed';
             }
             if ((label.contains('Street Name') || label.contains('Full Address')) && val.trim().isNotEmpty) {
-              if (val.trim().length < 4) return 'Address is too short';
-              if (RegExp(r'^[^a-zA-Z0-9]+$').hasMatch(val.trim())) return 'Please enter a valid address';
-              if (!RegExp(r'[a-zA-Z]').hasMatch(val.trim())) return 'Must contain at least one letter';
+              final t = val.trim();
+              if (t.length < 4) return 'Address is too short';
+              if (RegExp(r'^[^a-zA-Z0-9]+$').hasMatch(t)) return 'Please enter a valid address';
+              if (!RegExp(r'^[a-zA-Z0-9\s,\.\-\/#\(\)&]+$').hasMatch(t)) return 'Please enter a valid address';
+              if (RegExp(r'[a-zA-Z]').allMatches(t).length < 2) return 'Please enter a valid address';
             }
             if ((label.toLowerCase().contains('pin code') || label.toLowerCase().contains('zip')) && val.isNotEmpty) {
               if (identical(controller, _currPinCodeController) && _selectedCurrentAddressType == 'NRI') {

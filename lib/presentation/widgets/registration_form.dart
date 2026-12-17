@@ -2395,9 +2395,11 @@ class _RegistrationFormState extends State<RegistrationForm> {
               return 'Please fill this field';
             }
             if ((label.contains('Street Name') || label.contains('Full Address')) && val.trim().isNotEmpty) {
-              if (val.trim().length < 4) return 'Address is too short';
-              if (RegExp(r'^[^a-zA-Z0-9]+$').hasMatch(val.trim())) return 'Please enter a valid address';
-              if (!RegExp(r'[a-zA-Z]').hasMatch(val.trim())) return 'Must contain at least one letter';
+              final t = val.trim();
+              if (t.length < 4) return 'Address is too short';
+              if (RegExp(r'^[^a-zA-Z0-9]+$').hasMatch(t)) return 'Please enter a valid address';
+              if (!RegExp(r'^[a-zA-Z0-9\s,\.\-\/#\(\)&]+$').hasMatch(t)) return 'Please enter a valid address';
+              if (RegExp(r'[a-zA-Z]').allMatches(t).length < 2) return 'Please enter a valid address';
             }
             if ((label.contains('Manual') || label.contains('Enter')) && val.trim().isNotEmpty) {
               if (RegExp(r'^[^a-zA-Z0-9]+$').hasMatch(val.trim())) return 'Please enter a valid name';
@@ -3383,7 +3385,8 @@ class _RegistrationFormState extends State<RegistrationForm> {
               if (label.contains('Full Address') && val.isNotEmpty) {
                 if (val.length < 4) return 'Address is too short';
                 if (RegExp(r'^[^a-zA-Z0-9]+$').hasMatch(val)) return 'Please enter a valid address';
-                if (!RegExp(r'[a-zA-Z]').hasMatch(val)) return 'Must contain at least one letter';
+                if (!RegExp(r'^[a-zA-Z0-9\s,\.\-\/#\(\)&]+$').hasMatch(val)) return 'Please enter a valid address';
+                if (RegExp(r'[a-zA-Z]').allMatches(val).length < 2) return 'Please enter a valid address';
               }
               return null;
             },
