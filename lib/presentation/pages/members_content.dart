@@ -4783,10 +4783,10 @@ class _MembersContentState extends State<MembersContent> {
     }
   }
 
-  Future<void> _launchBulkIdCardBatch(int offset, int limit) async {
+  Future<void> _launchBulkIdCardBatch(int offset, int limit, {String sortBy = 'newest'}) async {
     final origin = kIsWeb ? Uri.base.origin : ApiConfig.webOrigin;
     final query = _buildFilterQueryParams(origin: origin);
-    final url = '${ApiConfig.downloadBulkIdCards}?$query&offset=$offset&limit=$limit';
+    final url = '${ApiConfig.downloadBulkIdCards}?$query&offset=$offset&limit=$limit&sort_by=$sortBy';
     final uri = Uri.parse(url);
 
     if (kIsWeb) {
@@ -4807,6 +4807,7 @@ class _MembersContentState extends State<MembersContent> {
     final isTa = Localizations.localeOf(context).languageCode == 'ta';
     final int count = _totalMembersCount > 0 ? _totalMembersCount : _members.length;
     int batchSize = 50;
+    String sortBy = 'newest';
     final Set<int> downloadedBatches = {};
     final TextEditingController batchSearchCtrl = TextEditingController();
     String batchSearchQuery = '';
@@ -4854,7 +4855,7 @@ class _MembersContentState extends State<MembersContent> {
             insetPadding: EdgeInsets.symmetric(horizontal: isMobile ? 12 : 24, vertical: 24),
             child: ConstrainedBox(
               constraints: BoxConstraints(
-                maxWidth: 580,
+                maxWidth: 640,
                 maxHeight: MediaQuery.of(ctx).size.height * 0.85,
               ),
               child: Column(
@@ -4917,7 +4918,37 @@ class _MembersContentState extends State<MembersContent> {
                             ),
                           ),
                           SizedBox(
-                            width: 155,
+                            width: 215,
+                            child: CustomDropdownSearch(
+                              label: '',
+                              dropdownMap: isTa
+                                  ? const {
+                                      'newest': 'புதியவர் முதல்',
+                                      'oldest': 'முதல் உறுப்பினர்',
+                                      'recently_updated': 'சமீபத்தில் புதுப்பித்தவர்',
+                                    }
+                                  : const {
+                                      'newest': 'Newest First',
+                                      'oldest': '1st Member First',
+                                      'recently_updated': 'Recently Updated',
+                                    },
+                              value: sortBy,
+                              height: 36,
+                              showSearch: false,
+                              borderColor: const Color(0xFFE6D5C3),
+                              focusedBorderColor: const Color(0xFF5D1712),
+                              onChanged: (val) {
+                                if (val != null && val != sortBy) {
+                                  setDialogState(() {
+                                    sortBy = val;
+                                    downloadedBatches.clear();
+                                  });
+                                }
+                              },
+                            ),
+                          ),
+                          SizedBox(
+                            width: 165,
                             child: CustomDropdownSearch(
                               label: '',
                               dropdownMap: const {
@@ -5066,7 +5097,7 @@ class _MembersContentState extends State<MembersContent> {
                                       if (isDone)
                                         OutlinedButton.icon(
                                           onPressed: () {
-                                            _launchBulkIdCardBatch(offset, batchSize);
+                                            _launchBulkIdCardBatch(offset, batchSize, sortBy: sortBy);
                                           },
                                           icon: Icon(Icons.check, size: 15, color: Colors.green.shade700),
                                           label: Text(
@@ -5088,7 +5119,7 @@ class _MembersContentState extends State<MembersContent> {
                                         ElevatedButton.icon(
                                           onPressed: () {
                                             setDialogState(() => downloadedBatches.add(i));
-                                            _launchBulkIdCardBatch(offset, batchSize);
+                                            _launchBulkIdCardBatch(offset, batchSize, sortBy: sortBy);
                                           },
                                           icon: const Icon(Icons.download_rounded, size: 16),
                                           label: Text(
