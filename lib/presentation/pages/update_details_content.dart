@@ -271,6 +271,7 @@ class _UpdateDetailsContentState extends State<UpdateDetailsContent> {
   
 
   bool _isConfirmed = false;
+  bool _isDataVerified = false;
 
   
 
@@ -442,6 +443,8 @@ class _UpdateDetailsContentState extends State<UpdateDetailsContent> {
     }
 
     _isPrivilege = d['is_privilege'] == true || d['is_privilege'] == 1 || d['is_privilege']?.toString().toLowerCase() == 'true';
+    final rawVerified = d['data_verified'];
+    _isDataVerified = rawVerified == true || rawVerified == 1 || rawVerified?.toString().toLowerCase() == 'true';
 
     _privilegeId = d['privilege_id']?.toString();
 
@@ -1337,6 +1340,9 @@ class _UpdateDetailsContentState extends State<UpdateDetailsContent> {
       request.fields['actor_role'] = (actor.userRole ?? widget.userRole).toString();
 
       request.fields['is_privilege'] = _isPrivilege.toString();
+      if (_isManagerViewer) {
+        request.fields['data_verified'] = _isDataVerified ? 'true' : 'false';
+      }
 
       request.fields['name'] = _nameCtrl.text.trim();
 
@@ -1912,6 +1918,11 @@ class _UpdateDetailsContentState extends State<UpdateDetailsContent> {
                   _sectionTitle('Documents', Icons.description_outlined),
 
                   _buildDocumentsSection(isMobile),
+
+                  if (_isManagerViewer) ...[
+                    const SizedBox(height: 24),
+                    _buildDataVerificationCard(),
+                  ],
 
                   const SizedBox(height: 32),
 
@@ -3327,6 +3338,128 @@ class _UpdateDetailsContentState extends State<UpdateDetailsContent> {
   }
 
 
+
+  Widget _buildDataVerificationCard() {
+    final isTa = Localizations.localeOf(context).languageCode == 'ta';
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(
+          color: _isDataVerified ? Colors.green.shade300 : const Color(0xFFE2E8F0),
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(
+                Icons.verified_user_outlined,
+                size: 18,
+                color: _isDataVerified ? Colors.green.shade700 : const Color(0xFF5D1712),
+              ),
+              const SizedBox(width: 8),
+              Text(
+                isTa ? 'சரிபார்க்கப்பட்ட தரவு நிலை' : 'Verified Data Status',
+                style: const TextStyle(
+                  fontSize: 15,
+                  fontWeight: FontWeight.bold,
+                  color: _darkBrown,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 4),
+          Text(
+            isTa
+                ? 'அனைத்து உறுப்பினர் விவரங்களையும் சரிபார்த்துவிட்டீர்களா?'
+                : 'Have you checked and verified all member details?',
+            style: const TextStyle(fontSize: 13, color: Color(0xFF64748B)),
+          ),
+          const SizedBox(height: 12),
+          Wrap(
+            spacing: 16,
+            runSpacing: 8,
+            children: [
+              InkWell(
+                onTap: () => setState(() => _isDataVerified = true),
+                borderRadius: BorderRadius.circular(8),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                  decoration: BoxDecoration(
+                    color: _isDataVerified ? Colors.green.shade50 : const Color(0xFFF8FAFC),
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(
+                      color: _isDataVerified ? Colors.green.shade400 : const Color(0xFFE2E8F0),
+                    ),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Checkbox(
+                        value: _isDataVerified,
+                        onChanged: (_) => setState(() => _isDataVerified = true),
+                        activeColor: Colors.green.shade700,
+                        visualDensity: VisualDensity.compact,
+                        materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      ),
+                      const SizedBox(width: 4),
+                      Text(
+                        isTa ? 'ஆம்' : 'Yes',
+                        style: TextStyle(
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w600,
+                          color: _isDataVerified ? Colors.green.shade800 : _darkBrown,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              InkWell(
+                onTap: () => setState(() => _isDataVerified = false),
+                borderRadius: BorderRadius.circular(8),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                  decoration: BoxDecoration(
+                    color: !_isDataVerified ? Colors.red.shade50 : const Color(0xFFF8FAFC),
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(
+                      color: !_isDataVerified ? Colors.red.shade300 : const Color(0xFFE2E8F0),
+                    ),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Checkbox(
+                        value: !_isDataVerified,
+                        onChanged: (_) => setState(() => _isDataVerified = false),
+                        activeColor: Colors.red.shade700,
+                        visualDensity: VisualDensity.compact,
+                        materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      ),
+                      const SizedBox(width: 4),
+                      Text(
+                        isTa ? 'இல்லை' : 'No',
+                        style: TextStyle(
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w600,
+                          color: !_isDataVerified ? Colors.red.shade800 : _darkBrown,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
 
   Widget _buildDocumentsSection(bool isMobile) {
     final isTa = Localizations.localeOf(context).languageCode == 'ta';

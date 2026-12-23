@@ -37,7 +37,7 @@ class ReceiptContent extends StatelessWidget {
           _buildDetailRow('நிகழ்ச்சி / Event', receiptData['eventname'] ?? receiptData['EventName'] ?? '-'),
           _buildDetailRow('வகை / Type', receiptData['paymenttype'] ?? receiptData['cashtype'] ?? '-'),
           _buildDetailRow('வங்கி / Bank', receiptData['bankname'] ?? receiptData['banknameforcheckque'] ?? '-'),
-          _buildDetailRow('பரிவர்த்தனை ID / Ref', (receiptData['transactionid'] ?? receiptData['upitransactionid'] ?? receiptData['checkqueno'] ?? receiptData['bankrefid'] ?? '-').toString()),
+          _buildDetailRow('பரிவர்த்தனை ID / Ref', (receiptData['transactionid'] ?? receiptData['upitransactionid'] ?? receiptData['checkqueno'] ?? receiptData['cash_receipt_number'] ?? receiptData['bankrefid'] ?? '-').toString()),
           
           const SizedBox(height: 16),
           const Divider(color: Colors.black12),

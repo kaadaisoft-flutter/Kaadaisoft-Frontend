@@ -47,6 +47,7 @@ class _PaymentFormState extends State<PaymentForm> {
   final _chequeNoController = TextEditingController();
   final _chequeAmountController = TextEditingController();
   final _upiIdController = TextEditingController();
+  final _cashReceiptNoController = TextEditingController();
   final _senderNameController = TextEditingController();
 
   // Focus Nodes
@@ -58,6 +59,7 @@ class _PaymentFormState extends State<PaymentForm> {
   final _refNoFocus = FocusNode();
   final _chequeNoFocus = FocusNode();
   final _chequeAmountFocus = FocusNode();
+  final _cashReceiptNoFocus = FocusNode();
   final _receiverFocus = FocusNode();
   final _senderNameFocus = FocusNode();
 
@@ -93,6 +95,8 @@ class _PaymentFormState extends State<PaymentForm> {
 
   // Receiver Info State
   String _receiverType = 'Manager';
+  bool get _isAccountReceiverMethod =>
+      _paymentMethod == 'Bank' || _paymentMethod == 'UPI' || _paymentMethod == 'Cheque';
   List<dynamic> _coordinatorsList = [];
   List<dynamic> _managersList = [];
   bool _isLoadingCoordinators = false;
@@ -127,6 +131,7 @@ class _PaymentFormState extends State<PaymentForm> {
     _chequeNoController.dispose();
     _chequeAmountController.dispose();
     _upiIdController.dispose();
+    _cashReceiptNoController.dispose();
     _otherBankController.dispose();
     _senderNameController.dispose();
     _eventFocus.dispose();
@@ -137,6 +142,7 @@ class _PaymentFormState extends State<PaymentForm> {
     _refNoFocus.dispose();
     _chequeNoFocus.dispose();
     _chequeAmountFocus.dispose();
+    _cashReceiptNoFocus.dispose();
     _receiverFocus.dispose();
     _senderNameFocus.dispose();
     super.dispose();
@@ -230,7 +236,21 @@ class _PaymentFormState extends State<PaymentForm> {
       _receiverType = type;
       _receiverController.clear();
     });
-    if (type == 'Manager') {
+    if (type == 'Poondurai Kaadaikulam') {
+      setState(() {
+        _receiverController.text = 'Poondurai Kaadaikulam';
+      });
+    } else if (type == 'Poondurai Kaadaikulam Office') {
+      setState(() {
+        _receiverController.text = 'Poondurai Kaadaikulam Office';
+      });
+    } else if (type == 'Village Account') {
+      final village = (widget.memberData['Village'] ?? '').toString().trim();
+      setState(() {
+        _receiverController.text =
+            village.isNotEmpty ? 'Village Account - $village' : 'Village Account';
+      });
+    } else if (type == 'Manager') {
       final prefs = await SharedPreferences.getInstance();
       final currentUserName = (prefs.getString('userName') ?? '').trim();
       final managerNames = _managersList
@@ -334,6 +354,15 @@ class _PaymentFormState extends State<PaymentForm> {
 
   Future<void> _saveReceipt() async {
     if (_isLoading) return;
+    if (_isAccountReceiverMethod &&
+        _receiverType == 'Poondurai Kaadaikulam' &&
+        _receiverController.text.trim().isEmpty) {
+      _receiverController.text = 'Poondurai Kaadaikulam';
+    } else if (!_isAccountReceiverMethod &&
+        _receiverType == 'Poondurai Kaadaikulam Office' &&
+        _receiverController.text.trim().isEmpty) {
+      _receiverController.text = 'Poondurai Kaadaikulam Office';
+    }
     setState(() {
       _isLoading = true;
       _autoValidate = true;
@@ -357,7 +386,12 @@ class _PaymentFormState extends State<PaymentForm> {
         firstErrorNode = _senderNameFocus;
       } else if (_paymentMethod == 'Cheque' && _chequeNoController.text.trim().isEmpty) {
         firstErrorNode = _chequeNoFocus;
-      } else if (_receiverController.text.trim().isEmpty || !RegExp(r"^[\p{L}\s.'-]+$", unicode: true).hasMatch(_receiverController.text.trim())) {
+      } else if (_paymentMethod == 'Cash' && (_cashReceiptNoController.text.trim().isEmpty || !RegExp(r'^[a-zA-Z0-9_\-/ ]+$').hasMatch(_cashReceiptNoController.text.trim()))) {
+        firstErrorNode = _cashReceiptNoFocus;
+      } else if (_receiverController.text.trim().isEmpty ||
+          (_receiverType == 'Other' &&
+              !RegExp(r"^[\p{L}\s.'-]+$", unicode: true)
+                  .hasMatch(_receiverController.text.trim()))) {
         firstErrorNode = _receiverFocus;
       }
 
@@ -431,6 +465,7 @@ class _PaymentFormState extends State<PaymentForm> {
       }
       if (_paymentMethod == 'Cheque') request.fields['check_no'] = _chequeNoController.text;
       if (_paymentMethod == 'UPI') request.fields['upi_id'] = _upiIdController.text;
+      if (_paymentMethod == 'Cash') request.fields['receipt_number'] = _cashReceiptNoController.text.trim();
 
       if (_receiptImage != null) {
         if (_receiptImage!.bytes != null) {
@@ -668,8 +703,10 @@ class _PaymentFormState extends State<PaymentForm> {
 
               SizedBox(height: isMobile ? 14 : 24),
               _buildPaymentMethodCard(isMobile),
-              SizedBox(height: isMobile ? 14 : 24),
-              _buildReceiverCard(isMobile),
+              if (_paymentMethod != null && _paymentMethod!.isNotEmpty) ...[
+                SizedBox(height: isMobile ? 14 : 24),
+                _buildReceiverCard(isMobile),
+              ],
               SizedBox(height: isMobile ? 20 : 32),
               
               Center(
@@ -1382,6 +1419,26 @@ class _PaymentFormState extends State<PaymentForm> {
                 ),
             ],
           ],
+          if (_paymentMethod == 'Cash') ...[
+            const SizedBox(height: 16),
+            _textField(
+              _t('Receipt Number *', 'ரசீது எண் *'),
+              _cashReceiptNoController,
+              focusNode: _cashReceiptNoFocus,
+              maxLength: 50,
+              inputFormatters: [
+                FilteringTextInputFormatter.allow(RegExp(r'[a-zA-Z0-9_\-/ ]')),
+              ],
+              validator: (v) {
+                if (v == null || v.trim().isEmpty) return 'Required';
+                if (v.trim().length > 50) return 'Maximum 50 characters allowed';
+                if (!RegExp(r'^[a-zA-Z0-9_\-/ ]+$').hasMatch(v.trim())) {
+                  return 'Contains invalid characters';
+                }
+                return null;
+              },
+            ),
+          ],
           if (_paymentMethod == 'Bank' || _paymentMethod == 'UPI' || _paymentMethod == 'Cheque')
             _buildImagePicker(),
         ],
@@ -1576,6 +1633,8 @@ class _PaymentFormState extends State<PaymentForm> {
 
   void _handlePaymentMethodChange(String method) {
     if (_paymentMethod != method) {
+      final bool willBeAccountMethod =
+          method == 'Bank' || method == 'UPI' || method == 'Cheque';
       setState(() {
         _paymentMethod = method;
         _bankTransferType = null;
@@ -1586,9 +1645,19 @@ class _PaymentFormState extends State<PaymentForm> {
         _refNoController.clear();
         _chequeNoController.clear();
         _upiIdController.clear();
+        _cashReceiptNoController.clear();
         _otherBankController.clear();
         _selectedBank = null;
         _receiptImage = null;
+        if (willBeAccountMethod &&
+            _receiverType != 'Poondurai Kaadaikulam' &&
+            _receiverType != 'Village Account') {
+          _receiverType = 'Poondurai Kaadaikulam';
+          _receiverController.text = 'Poondurai Kaadaikulam';
+        } else if (!willBeAccountMethod) {
+          _receiverType = 'Poondurai Kaadaikulam Office';
+          _receiverController.text = 'Poondurai Kaadaikulam Office';
+        }
       });
     }
   }
@@ -1756,18 +1825,28 @@ class _PaymentFormState extends State<PaymentForm> {
   }
 
   Widget _buildReceiverCard(bool isMobile) {
-    List<String> receiverTypes = ['Manager', 'Coordinator', 'Other'];
+    final List<String> receiverTypes = _isAccountReceiverMethod
+        ? ['Poondurai Kaadaikulam', 'Village Account']
+        : ['Poondurai Kaadaikulam Office', 'Manager', 'Coordinator', 'Other'];
+    final String effectiveReceiverType =
+        receiverTypes.contains(_receiverType) ? _receiverType : receiverTypes.first;
 
     Widget receiverTypeDropdown = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        _buildFieldLabel(_t('Receiver Type *', 'பெறுநர் வகை *')),
+        _buildFieldLabel(
+          _isAccountReceiverMethod
+              ? _t('Receiver Account *', 'பெறும் கணக்கு *')
+              : _t('Receiver Type *', 'பெறுநர் வகை *'),
+        ),
         const SizedBox(height: 6),
         CustomDropdownSearch(
           label: '',
-          hint: 'Select receiver type',
+          hint: _isAccountReceiverMethod
+              ? _t('Select receiver account', 'பெறும் கணக்கைத் தேர்ந்தெடுக்கவும்')
+              : _t('Select receiver type', 'பெறுநர் வகையைத் தேர்ந்தெடுக்கவும்'),
           dropdownItems: receiverTypes,
-          value: _receiverType,
+          value: effectiveReceiverType,
           height: 45,
           showSearch: false,
           onChanged: _onReceiverTypeChanged,
@@ -1776,7 +1855,102 @@ class _PaymentFormState extends State<PaymentForm> {
     );
 
     Widget receiverDetailField;
-    if (_receiverType == 'Coordinator') {
+    if (effectiveReceiverType == 'Poondurai Kaadaikulam') {
+      receiverDetailField = Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _buildFieldLabel(_t('Selected Account', 'தேர்ந்தெடுக்கப்பட்ட கணக்கு')),
+          const SizedBox(height: 6),
+          Container(
+            height: 45,
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            decoration: BoxDecoration(
+              color: const Color(0xFFFFFBF7),
+              borderRadius: BorderRadius.circular(8),
+              border: Border.all(color: const Color(0xFFE6D5C3)),
+            ),
+            child: const Row(
+              children: [
+                Icon(Icons.account_balance, size: 18, color: Color(0xFF5D1712)),
+                SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    'Poondurai Kaadaikulam',
+                    style: TextStyle(
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w600,
+                      color: Color(0xFF2D1B18),
+                    ),
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      );
+    } else if (effectiveReceiverType == 'Poondurai Kaadaikulam Office') {
+      receiverDetailField = Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _buildFieldLabel(_t('Selected Office', 'தேர்ந்தெடுக்கப்பட்ட அலுவலகம்')),
+          const SizedBox(height: 6),
+          Container(
+            height: 45,
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            decoration: BoxDecoration(
+              color: const Color(0xFFFFFBF7),
+              borderRadius: BorderRadius.circular(8),
+              border: Border.all(color: const Color(0xFFE6D5C3)),
+            ),
+            child: const Row(
+              children: [
+                Icon(Icons.business_rounded, size: 18, color: Color(0xFF5D1712)),
+                SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    'Poondurai Kaadaikulam Office',
+                    style: TextStyle(
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w600,
+                      color: Color(0xFF2D1B18),
+                    ),
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      );
+    } else if (effectiveReceiverType == 'Village Account') {
+      receiverDetailField = Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _buildFieldLabel(_t('Village Account Name *', 'கிராம கணக்கு பெயர் *')),
+          const SizedBox(height: 6),
+          TextFormField(
+            controller: _receiverController,
+            focusNode: _receiverFocus,
+            maxLength: 80,
+            inputFormatters: [
+              FilteringTextInputFormatter.allow(RegExp(r"[\p{L}\d\s.\-/()]", unicode: true)),
+            ],
+            decoration: InputDecoration(
+              counterText: '',
+              hintText: _t('Enter village account name', 'கிராம கணக்கு பெயரை உள்ளிடவும்'),
+              contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+              border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+            ),
+            validator: (v) {
+              if (v == null || v.trim().isEmpty) return 'Required';
+              if (v.trim().length < 3) return 'Minimum 3 characters required';
+              return null;
+            },
+          ),
+        ],
+      );
+    } else if (effectiveReceiverType == 'Coordinator') {
       List<String> coordinatorNames = _coordinatorsList
           .map((c) => c['Name']?.toString() ?? '')
           .where((n) => n.isNotEmpty)
@@ -1806,7 +1980,7 @@ class _PaymentFormState extends State<PaymentForm> {
                 ),
         ],
       );
-    } else if (_receiverType == 'Manager') {
+    } else if (effectiveReceiverType == 'Manager') {
       List<String> managerNames = _managersList
           .map((m) => m['Name']?.toString().trim() ?? '')
           .where((n) => n.isNotEmpty)

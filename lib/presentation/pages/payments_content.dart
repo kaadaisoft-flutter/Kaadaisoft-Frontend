@@ -2588,6 +2588,7 @@ class _PaymentsContentState extends State<PaymentsContent> with WidgetsBindingOb
     final upiId = r['upiid']?.toString() ?? r['upi_id']?.toString() ?? r['upitransactionid']?.toString();
     final chequeNo = r['checkno']?.toString() ?? r['check_no']?.toString() ?? r['chequeno']?.toString() ?? r['checkqueno']?.toString();
     final refNumber = r['referencenumber']?.toString() ?? r['transactionid']?.toString() ?? r['transaction_id']?.toString() ?? r['bankrefid']?.toString();
+    final cashReceiptNo = r['cash_receipt_number']?.toString() ?? r['receipt_number']?.toString();
 
     String details = paymentMethod.toUpperCase();
     if (paymentMethod.toLowerCase() == 'bank' || paymentMethod.toLowerCase() == 'cheque') {
@@ -2603,6 +2604,10 @@ class _PaymentsContentState extends State<PaymentsContent> with WidgetsBindingOb
     } else if (paymentMethod.toLowerCase() == 'upi') {
       if (upiId != null && upiId.isNotEmpty && upiId != 'null') {
         details += '\nID: $upiId';
+      }
+    } else if (paymentMethod.toLowerCase() == 'cash') {
+      if (cashReceiptNo != null && cashReceiptNo.isNotEmpty && cashReceiptNo != 'null') {
+        details += '\nReceipt: $cashReceiptNo';
       }
     }
     return details;

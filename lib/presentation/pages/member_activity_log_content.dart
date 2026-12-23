@@ -4,6 +4,7 @@ import 'package:http/http.dart' as http;
 import '../../utils/api_config.dart';
 import '../widgets/loading_spinner.dart';
 import '../widgets/custom_dropdown_search.dart';
+import '../widgets/pagination_widget.dart';
 
 class MemberActivityLogContent extends StatefulWidget {
   const MemberActivityLogContent({super.key});
@@ -24,13 +25,21 @@ class _MemberActivityLogContentState extends State<MemberActivityLogContent> {
     'total': 0,
     'added': 0,
     'edited': 0,
+    'verified': 0,
     'by_manager': 0,
     'by_coordinator': 0,
   };
 
   String _roleFilter = 'all'; // 'all', 'manager', 'coordinator'
-  String _actionFilter = 'all'; // 'all', 'Added', 'Edited'
+  String _actionFilter = 'all'; // 'all', 'Added', 'Edited', 'Verified', 'Unverified'
+  String _verifiedByFilter = 'all';
+  List<Map<String, String>> _verifiers = [];
+  int _currentPage = 1;
+  int _totalItems = 0;
+  static const int _itemsPerPage = 10;
   final TextEditingController _searchController = TextEditingController();
+  final ScrollController _scrollController = ScrollController();
+  final ScrollController _horizontalScrollController = ScrollController();
 
   @override
   void initState() {
@@ -41,10 +50,15 @@ class _MemberActivityLogContentState extends State<MemberActivityLogContent> {
   @override
   void dispose() {
     _searchController.dispose();
+    _scrollController.dispose();
+    _horizontalScrollController.dispose();
     super.dispose();
   }
 
-  Future<void> _fetchLogs() async {
+  Future<void> _fetchLogs({bool resetPage = false}) async {
+    if (resetPage) {
+      _currentPage = 1;
+    }
     setState(() {
       _isLoading = true;
       _error = null;
@@ -55,17 +69,35 @@ class _MemberActivityLogContentState extends State<MemberActivityLogContent> {
         queryParameters: {
           'actor_role': _roleFilter,
           'action': _actionFilter,
+          'verified_by': _verifiedByFilter,
           'search': _searchController.text.trim(),
-          'limit': '150',
+          'limit': '$_itemsPerPage',
+          'offset': '${(_currentPage - 1) * _itemsPerPage}',
         },
       );
       final res = await http.get(uri);
       if (res.statusCode == 200) {
         final body = jsonDecode(res.body);
         final list = (body['data'] as List?) ?? [];
+        final totalCount = int.tryParse((body['total'] ?? list.length).toString()) ?? list.length;
+        final rawVerifiers = (body['verifiers'] as List?) ?? [];
+        final parsedVerifiers = rawVerifiers
+            .whereType<Map>()
+            .map((e) => {
+                  'name': (e['name'] ?? '').toString().trim(),
+                  'role_label': (e['role_label'] ?? 'Manager').toString().trim(),
+                })
+            .where((e) => e['name']!.isNotEmpty)
+            .toList();
         if (mounted) {
           setState(() {
             _logs = list.map((e) => Map<String, dynamic>.from(e as Map)).toList();
+            _totalItems = totalCount;
+            _verifiers = parsedVerifiers;
+            if (_verifiedByFilter != 'all' &&
+                !_verifiers.any((v) => v['name'] == _verifiedByFilter)) {
+              _verifiedByFilter = 'all';
+            }
             if (body['summary'] is Map) {
               _summary = Map<String, dynamic>.from(body['summary'] as Map);
             }
@@ -189,11 +221,11 @@ class _MemberActivityLogContentState extends State<MemberActivityLogContent> {
       height: 44,
       child: TextField(
         controller: _searchController,
-        onSubmitted: (_) => _fetchLogs(),
+        onSubmitted: (_) => _fetchLogs(resetPage: true),
         onChanged: (_) => setState(() {}),
         style: const TextStyle(fontSize: 13.5, color: _darkBrown),
         decoration: InputDecoration(
-          hintText: 'Search member, actor, or ID...',
+          hintText: 'Search member, manager/coordinator, or ID...',
           hintStyle: TextStyle(fontSize: 13.5, color: Colors.grey.shade500),
           prefixIcon: const Icon(Icons.search, size: 18, color: Color(0xFF64748B)),
           suffixIcon: _searchController.text.isNotEmpty
@@ -202,7 +234,7 @@ class _MemberActivityLogContentState extends State<MemberActivityLogContent> {
                   onPressed: () {
                     _searchController.clear();
                     setState(() {});
-                    _fetchLogs();
+                    _fetchLogs(resetPage: true);
                   },
                 )
               : null,
@@ -227,59 +259,95 @@ class _MemberActivityLogContentState extends State<MemberActivityLogContent> {
     );
   }
 
+  bool get _hasActiveFilters =>
+      _roleFilter != 'all' ||
+      _actionFilter != 'all' ||
+      _verifiedByFilter != 'all' ||
+      _searchController.text.trim().isNotEmpty;
+
+  void _clearFilters() {
+    setState(() {
+      _roleFilter = 'all';
+      _actionFilter = 'all';
+      _verifiedByFilter = 'all';
+      _searchController.clear();
+    });
+    _fetchLogs(resetPage: true);
+  }
+
   Widget _buildSearchButton() {
     return SizedBox(
       height: 44,
       child: ElevatedButton.icon(
-        onPressed: _fetchLogs,
+        onPressed: () => _fetchLogs(resetPage: true),
         icon: const Icon(Icons.search, size: 17),
         label: const Text('Search', style: TextStyle(fontWeight: FontWeight.w600)),
         style: ElevatedButton.styleFrom(
           backgroundColor: _gold,
           foregroundColor: _darkBrown,
           elevation: 0,
-          padding: const EdgeInsets.symmetric(horizontal: 20),
+          padding: const EdgeInsets.symmetric(horizontal: 16),
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
         ),
       ),
     );
   }
 
-  Widget _buildStatGrid(double maxWidth) {
+  Widget _buildClearFilterButton() {
+    final active = _hasActiveFilters;
+    return SizedBox(
+      height: 44,
+      child: OutlinedButton.icon(
+        onPressed: active ? _clearFilters : null,
+        icon: const Icon(Icons.filter_alt_off_outlined, size: 17),
+        label: const Text('Clear Filter', style: TextStyle(fontWeight: FontWeight.w600)),
+        style: OutlinedButton.styleFrom(
+          foregroundColor: active ? _primaryBrown : Colors.grey.shade500,
+          side: BorderSide(
+            color: active ? _primaryBrown.withValues(alpha: 0.5) : const Color(0xFFCBD5E1),
+          ),
+          backgroundColor: active ? _primaryBrown.withValues(alpha: 0.05) : const Color(0xFFF8FAFC),
+          padding: const EdgeInsets.symmetric(horizontal: 14),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildStatGrid(double availableWidth) {
     final cards = [
       ('Total Actions', _summary['total'], Icons.history, _primaryBrown),
       ('Members Added', _summary['added'], Icons.person_add_alt_1, Colors.green.shade700),
       ('Members Edited', _summary['edited'], Icons.edit_note, Colors.orange.shade800),
+      ('Members Verified', _summary['verified'], Icons.verified_user_outlined, Colors.teal.shade700),
       ('By Manager', _summary['by_manager'], Icons.admin_panel_settings, Colors.purple.shade700),
       ('By Coordinator', _summary['by_coordinator'], Icons.badge_outlined, Colors.blue.shade700),
     ];
 
-    if (maxWidth >= 900) {
-      return Row(
-        children: [
-          for (int i = 0; i < cards.length; i++) ...[
-            Expanded(
-              child: _buildStatCard(cards[i].$1, cards[i].$2, cards[i].$3, cards[i].$4),
-            ),
-            if (i < cards.length - 1) const SizedBox(width: 12),
+    final int cols = availableWidth >= 1050 ? 6 : (availableWidth >= 600 ? 3 : 2);
+    final List<Widget> rows = [];
+    for (int start = 0; start < cards.length; start += cols) {
+      final rowCards = cards.sublist(start, (start + cols).clamp(0, cards.length));
+      rows.add(
+        Row(
+          children: [
+            for (int i = 0; i < rowCards.length; i++) ...[
+              Expanded(
+                child: _buildStatCard(rowCards[i].$1, rowCards[i].$2, rowCards[i].$3, rowCards[i].$4),
+              ),
+              if (i < rowCards.length - 1) const SizedBox(width: 12),
+            ],
           ],
-        ],
+        ),
       );
+      if (start + cols < cards.length) {
+        rows.add(const SizedBox(height: 12));
+      }
     }
 
-    final cols = maxWidth >= 600 ? 3 : 2;
-    final cardWidth = (maxWidth - (12 * (cols - 1))) / cols;
-    return Wrap(
-      spacing: 12,
-      runSpacing: 12,
-      children: cards
-          .map(
-            (c) => SizedBox(
-              width: cardWidth,
-              child: _buildStatCard(c.$1, c.$2, c.$3, c.$4),
-            ),
-          )
-          .toList(),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: rows,
     );
   }
 
@@ -316,7 +384,7 @@ class _MemberActivityLogContentState extends State<MemberActivityLogContent> {
           onChanged: (v) {
             if (v != null) {
               setState(() => _roleFilter = v);
-              _fetchLogs();
+              _fetchLogs(resetPage: true);
             }
           },
         );
@@ -327,17 +395,49 @@ class _MemberActivityLogContentState extends State<MemberActivityLogContent> {
             'all': 'Action: All',
             'Added': 'Action: Added',
             'Edited': 'Action: Edited',
+            'Verified': 'Action: Verified',
+            'Unverified': 'Action: Unverified',
           },
           onChanged: (v) {
             if (v != null) {
               setState(() => _actionFilter = v);
-              _fetchLogs();
+              _fetchLogs(resetPage: true);
             }
           },
         );
 
-        return SingleChildScrollView(
-          child: Column(
+        final Map<String, String> verifiedByItems = {
+          'all': 'Verified By: All',
+          for (final v in _verifiers)
+            v['name']!: v['role_label']!.isNotEmpty
+                ? 'Verified By: ${v['name']} (${v['role_label']})'
+                : 'Verified By: ${v['name']}',
+        };
+        if (_verifiedByFilter != 'all' && !verifiedByItems.containsKey(_verifiedByFilter)) {
+          verifiedByItems[_verifiedByFilter] = 'Verified By: $_verifiedByFilter';
+        }
+        final verifiedByDropdown = _buildDropdownBox(
+          value: _verifiedByFilter,
+          items: verifiedByItems,
+          onChanged: (v) {
+            if (v != null) {
+              setState(() => _verifiedByFilter = v);
+              _fetchLogs(resetPage: true);
+            }
+          },
+        );
+
+        return Scrollbar(
+          controller: _scrollController,
+          thumbVisibility: !isMobile,
+          interactive: true,
+          thickness: 6,
+          radius: const Radius.circular(8),
+          child: SingleChildScrollView(
+            controller: _scrollController,
+            physics: const AlwaysScrollableScrollPhysics(),
+            padding: EdgeInsets.all(isMobile ? 12.0 : 24.0),
+            child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               // Header
@@ -359,7 +459,7 @@ class _MemberActivityLogContentState extends State<MemberActivityLogContent> {
                     ),
                     const SizedBox(height: 6),
                     Text(
-                      'Tracks every member added or edited by a Manager or Coordinator.',
+                      'Tracks every member added, edited, or verified by a Manager or Coordinator.',
                       style: TextStyle(fontSize: 13, color: Colors.grey.shade600),
                     ),
                   ],
@@ -378,7 +478,7 @@ class _MemberActivityLogContentState extends State<MemberActivityLogContent> {
                           ),
                           const SizedBox(height: 4),
                           Text(
-                            'Tracks every member added or edited by a Manager or Coordinator.',
+                            'Tracks every member added, edited, or verified by a Manager or Coordinator.',
                             style: TextStyle(fontSize: 13.5, color: Colors.grey.shade600),
                           ),
                         ],
@@ -391,7 +491,7 @@ class _MemberActivityLogContentState extends State<MemberActivityLogContent> {
               const SizedBox(height: 18),
 
               // Summary Cards
-              _buildStatGrid(maxWidth),
+              _buildStatGrid(maxWidth - (isMobile ? 24.0 : 48.0)),
               const SizedBox(height: 16),
 
               // Filter Bar
@@ -424,18 +524,30 @@ class _MemberActivityLogContentState extends State<MemberActivityLogContent> {
                             ],
                           ),
                           const SizedBox(height: 10),
-                          _buildSearchButton(),
+                          verifiedByDropdown,
+                          const SizedBox(height: 10),
+                          Row(
+                            children: [
+                              Expanded(child: _buildSearchButton()),
+                              const SizedBox(width: 10),
+                              Expanded(child: _buildClearFilterButton()),
+                            ],
+                          ),
                         ],
                       )
                     : Row(
                         children: [
                           Expanded(flex: 3, child: _buildSearchInput()),
-                          const SizedBox(width: 12),
-                          SizedBox(width: 175, child: roleDropdown),
-                          const SizedBox(width: 12),
-                          SizedBox(width: 175, child: actionDropdown),
-                          const SizedBox(width: 12),
+                          const SizedBox(width: 10),
+                          SizedBox(width: 150, child: roleDropdown),
+                          const SizedBox(width: 10),
+                          SizedBox(width: 155, child: actionDropdown),
+                          const SizedBox(width: 10),
+                          SizedBox(width: 185, child: verifiedByDropdown),
+                          const SizedBox(width: 10),
                           _buildSearchButton(),
+                          const SizedBox(width: 10),
+                          _buildClearFilterButton(),
                         ],
                       ),
               ),
@@ -482,205 +594,639 @@ class _MemberActivityLogContentState extends State<MemberActivityLogContent> {
                     ],
                   ),
                 )
-              else
-                ListView.separated(
-                  shrinkWrap: true,
-                  physics: const NeverScrollableScrollPhysics(),
-                  itemCount: _logs.length,
-                  separatorBuilder: (_, _) => const SizedBox(height: 12),
-                  itemBuilder: (context, index) {
-                    final log = _logs[index];
-                    final action = (log['action'] ?? '').toString();
-                    final isAdded = action.toLowerCase() == 'added';
-                    final Color accentColor = isAdded ? Colors.green.shade700 : Colors.orange.shade800;
-                    final roleLabel = (log['actor_role_label'] ?? 'Manager').toString();
-                    final isCoord = roleLabel.toLowerCase() == 'coordinator';
-                    final actorName = (log['actor_name'] ?? roleLabel).toString();
-                    final actorFmid = (log['actor_fmid'] ?? '').toString().trim();
-                    final targetName = (log['target_member_name'] ?? 'Member').toString();
-                    final targetFmid = (log['target_member_fmid'] ?? '').toString().trim();
-                    final summary = (log['summary'] ?? '').toString().trim();
-                    final changedFields = log['changed_fields'] is Map
-                        ? Map<String, dynamic>.from(log['changed_fields'] as Map)
-                        : <String, dynamic>{};
-
-                    return Container(
-                      decoration: BoxDecoration(
-                        color: Colors.white,
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(color: const Color(0xFFE2E8F0)),
-                        boxShadow: [
-                          BoxShadow(
-                            color: Colors.black.withValues(alpha: 0.03),
-                            blurRadius: 8,
-                            offset: const Offset(0, 2),
-                          ),
-                        ],
-                      ),
-                      child: ClipRRect(
-                        borderRadius: BorderRadius.circular(12),
-                        child: Container(
-                          decoration: BoxDecoration(
-                            border: Border(left: BorderSide(color: accentColor, width: 4)),
-                          ),
-                          padding: const EdgeInsets.all(16),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                                      if (isMobile)
-                                        Column(
-                                          crossAxisAlignment: CrossAxisAlignment.start,
-                                          children: [
-                                            Wrap(
-                                              spacing: 8,
-                                              runSpacing: 6,
-                                              crossAxisAlignment: WrapCrossAlignment.center,
-                                              children: [
-                                                _buildBadge(isAdded ? 'Added' : 'Edited', accentColor),
-                                                _buildBadge(
-                                                  roleLabel,
-                                                  isCoord ? Colors.blue.shade700 : Colors.purple.shade700,
-                                                ),
-                                                Text(
-                                                  actorFmid.isNotEmpty ? '$actorName ($actorFmid)' : actorName,
-                                                  style: const TextStyle(
-                                                    fontSize: 14,
-                                                    fontWeight: FontWeight.bold,
-                                                    color: _darkBrown,
-                                                  ),
-                                                ),
-                                              ],
-                                            ),
-                                            const SizedBox(height: 6),
-                                            Row(
-                                              children: [
-                                                Icon(Icons.schedule, size: 14, color: Colors.grey.shade500),
-                                                const SizedBox(width: 4),
-                                                Text(
-                                                  _formatDateTime(log['created_at']),
-                                                  style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
-                                                ),
-                                              ],
-                                            ),
-                                          ],
-                                        )
-                                      else
-                                        Row(
-                                          crossAxisAlignment: CrossAxisAlignment.center,
-                                          children: [
-                                            Expanded(
-                                              child: Wrap(
-                                                spacing: 8,
-                                                runSpacing: 6,
-                                                crossAxisAlignment: WrapCrossAlignment.center,
-                                                children: [
-                                                  _buildBadge(isAdded ? 'Added' : 'Edited', accentColor),
-                                                  _buildBadge(
-                                                    roleLabel,
-                                                    isCoord ? Colors.blue.shade700 : Colors.purple.shade700,
-                                                  ),
-                                                  Text(
-                                                    actorFmid.isNotEmpty ? '$actorName ($actorFmid)' : actorName,
-                                                    style: const TextStyle(
-                                                      fontSize: 14,
-                                                      fontWeight: FontWeight.bold,
-                                                      color: _darkBrown,
-                                                    ),
-                                                  ),
-                                                ],
-                                              ),
-                                            ),
-                                            const SizedBox(width: 12),
-                                            Row(
-                                              mainAxisSize: MainAxisSize.min,
-                                              children: [
-                                                Icon(Icons.schedule, size: 14, color: Colors.grey.shade500),
-                                                const SizedBox(width: 5),
-                                                Text(
-                                                  _formatDateTime(log['created_at']),
-                                                  style: TextStyle(
-                                                    fontSize: 12.5,
-                                                    color: Colors.grey.shade600,
-                                                    fontWeight: FontWeight.w500,
-                                                  ),
-                                                ),
-                                              ],
-                                            ),
-                                          ],
-                                        ),
-                                      const SizedBox(height: 10),
-                                      RichText(
-                                        text: TextSpan(
-                                          style: const TextStyle(fontSize: 13.5, color: Color(0xFF334155)),
-                                          children: [
-                                            TextSpan(text: isAdded ? 'Added member ' : 'Edited member '),
-                                            TextSpan(
-                                              text: targetFmid.isNotEmpty ? '$targetName ($targetFmid)' : targetName,
-                                              style: const TextStyle(fontWeight: FontWeight.bold, color: _primaryBrown),
-                                            ),
-                                            if (summary.isNotEmpty) TextSpan(text: ' — $summary'),
-                                          ],
-                                        ),
-                                      ),
-                                      if (changedFields.isNotEmpty) ...[
-                                        const SizedBox(height: 12),
-                                        Wrap(
-                                          spacing: 8,
-                                          runSpacing: 8,
-                                          children: changedFields.entries.map((entry) {
-                                            final diff = entry.value is Map
-                                                ? Map<String, dynamic>.from(entry.value as Map)
-                                                : <String, dynamic>{};
-                                            final oldVal = (diff['old'] ?? '—').toString();
-                                            final newVal = (diff['new'] ?? '—').toString();
-                                            return Container(
-                                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                                              decoration: BoxDecoration(
-                                                color: const Color(0xFFF8FAFC),
-                                                borderRadius: BorderRadius.circular(8),
-                                                border: Border.all(color: const Color(0xFFE2E8F0)),
-                                              ),
-                                              child: RichText(
-                                                text: TextSpan(
-                                                  style: const TextStyle(fontSize: 12, color: _darkBrown),
-                                                  children: [
-                                                    TextSpan(
-                                                      text: '${entry.key}: ',
-                                                      style: const TextStyle(fontWeight: FontWeight.w600),
-                                                    ),
-                                                    TextSpan(
-                                                      text: oldVal,
-                                                      style: TextStyle(color: Colors.grey.shade600),
-                                                    ),
-                                                    const TextSpan(
-                                                      text: ' → ',
-                                                      style: TextStyle(color: Color(0xFF64748B)),
-                                                    ),
-                                                    TextSpan(
-                                                      text: newVal,
-                                                      style: TextStyle(
-                                                        fontWeight: FontWeight.w600,
-                                                        color: Colors.green.shade800,
-                                                      ),
-                                                    ),
-                                                  ],
-                                                ),
-                                              ),
-                                            );
-                                          }).toList(),
-                                        ),
-                                      ],
-                                    ],
-                          ),
-                        ),
-                      ),
-                    );
-                  },
-                ),
+              else ...[
+                _buildActivityTable(maxWidth - (isMobile ? 24.0 : 48.0)),
+                const SizedBox(height: 16),
+                _buildPaginationBar(isMobile),
+              ],
             ],
+          ),
           ),
         );
       },
+    );
+  }
+
+  Widget _buildPaginationBar(bool isMobile) {
+    if (_totalItems <= 0) return const SizedBox.shrink();
+    final int totalPages = (_totalItems / _itemsPerPage).ceil().clamp(1, 999999);
+    final int startItem = ((_currentPage - 1) * _itemsPerPage) + 1;
+    final int endItem = (_currentPage * _itemsPerPage) > _totalItems ? _totalItems : (_currentPage * _itemsPerPage);
+    final summaryText = 'Showing $startItem to $endItem of $_totalItems entries';
+
+    if (isMobile) {
+      return Column(
+        children: [
+          Text(summaryText, style: const TextStyle(fontSize: 13, color: Colors.black54)),
+          if (totalPages > 1) ...[
+            const SizedBox(height: 10),
+            PaginationWidget(
+              currentPage: _currentPage,
+              totalPages: totalPages,
+              onPageChanged: (page) {
+                setState(() => _currentPage = page);
+                _fetchLogs();
+              },
+            ),
+          ],
+        ],
+      );
+    }
+
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      children: [
+        Text(summaryText, style: const TextStyle(fontSize: 13, color: Colors.black54)),
+        if (totalPages > 1)
+          PaginationWidget(
+            currentPage: _currentPage,
+            totalPages: totalPages,
+            onPageChanged: (page) {
+              setState(() => _currentPage = page);
+              _fetchLogs();
+            },
+          ),
+      ],
+    );
+  }
+
+  Widget _buildTableHeaderCell(String label, double width, {bool center = false}) {
+    return SizedBox(
+      width: width,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 12),
+        child: Text(
+          label,
+          textAlign: center ? TextAlign.center : TextAlign.left,
+          style: const TextStyle(
+            color: Colors.white,
+            fontSize: 12,
+            fontWeight: FontWeight.bold,
+            letterSpacing: 0.4,
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildActivityTable(double availableWidth) {
+    final double tableWidth = availableWidth > 920 ? availableWidth : 920;
+
+    return Container(
+      width: double.infinity,
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: const Color(0xFFE2E8F0)),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.03),
+            blurRadius: 8,
+            offset: const Offset(0, 2),
+          ),
+        ],
+      ),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(12),
+        child: Scrollbar(
+          controller: _horizontalScrollController,
+          thumbVisibility: true,
+          interactive: true,
+          thickness: 6,
+          radius: const Radius.circular(8),
+          child: SingleChildScrollView(
+            controller: _horizontalScrollController,
+            scrollDirection: Axis.horizontal,
+            child: SizedBox(
+              width: tableWidth,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Container(
+                    height: 46,
+                    color: const Color(0xFF2D1B18),
+                    child: Row(
+                      children: [
+                        _buildTableHeaderCell('S.NO', 55, center: true),
+                        _buildTableHeaderCell('ACTION', 105, center: true),
+                        _buildTableHeaderCell('PERFORMED BY', 185),
+                        _buildTableHeaderCell('MEMBER', 175),
+                        const Expanded(
+                          child: Padding(
+                            padding: EdgeInsets.symmetric(horizontal: 12),
+                            child: Text(
+                              'DETAILS / CHANGES',
+                              style: TextStyle(
+                                color: Colors.white,
+                                fontSize: 12,
+                                fontWeight: FontWeight.bold,
+                                letterSpacing: 0.4,
+                              ),
+                            ),
+                          ),
+                        ),
+                        _buildTableHeaderCell('DATE & TIME', 165),
+                      ],
+                    ),
+                  ),
+                  for (int index = 0; index < _logs.length; index++) ...[
+                    if (index > 0)
+                      const Divider(height: 1, color: Color(0xFFE2E8F0)),
+                    _buildActivityTableRow(index, _logs[index]),
+                  ],
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildActivityTableRow(int index, Map<String, dynamic> log) {
+    final action = (log['action'] ?? '').toString();
+    final actionLower = action.toLowerCase();
+    final isAdded = actionLower == 'added';
+    final isVerified = actionLower == 'verified';
+    final isUnverified = actionLower == 'unverified';
+    final Color accentColor = isAdded
+        ? Colors.green.shade700
+        : (isVerified
+            ? Colors.teal.shade700
+            : (isUnverified ? Colors.red.shade600 : Colors.orange.shade800));
+    final String actionLabel = isAdded
+        ? 'Added'
+        : (isVerified ? 'Verified' : (isUnverified ? 'Unverified' : 'Edited'));
+    final roleLabel = (log['actor_role_label'] ?? 'Manager').toString();
+    final isCoord = roleLabel.toLowerCase() == 'coordinator';
+    final actorName = (log['actor_name'] ?? roleLabel).toString();
+    final actorFmid = (log['actor_fmid'] ?? '').toString().trim();
+    final targetName = (log['target_member_name'] ?? 'Member').toString();
+    final targetFmid = (log['target_member_fmid'] ?? '').toString().trim();
+    final summary = (log['summary'] ?? '').toString().trim();
+    final changedFields = log['changed_fields'] is Map
+        ? Map<String, dynamic>.from(log['changed_fields'] as Map)
+        : <String, dynamic>{};
+
+    return Material(
+      color: index.isOdd ? const Color(0xFFFDFCFB) : Colors.white,
+      child: InkWell(
+        onTap: () => _showActivityDetailsDialog(log),
+        hoverColor: const Color(0xFFFDECEB).withValues(alpha: 0.35),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 11),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              SizedBox(
+                width: 55,
+                child: Text(
+                  '${(_currentPage - 1) * _itemsPerPage + index + 1}',
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: Color(0xFF475569),
+                  ),
+                ),
+              ),
+              SizedBox(
+                width: 105,
+                child: Center(child: _buildBadge(actionLabel, accentColor)),
+              ),
+              SizedBox(
+                width: 185,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        actorName,
+                        style: const TextStyle(
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.bold,
+                          color: _darkBrown,
+                        ),
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      const SizedBox(height: 4),
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 4,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          _buildBadge(
+                            roleLabel,
+                            isCoord ? Colors.blue.shade700 : Colors.purple.shade700,
+                          ),
+                          if (actorFmid.isNotEmpty)
+                            Text(
+                              actorFmid,
+                              style: const TextStyle(fontSize: 11.5, color: Color(0xFF64748B)),
+                            ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              SizedBox(
+                width: 175,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        targetName,
+                        style: const TextStyle(
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.bold,
+                          color: _primaryBrown,
+                        ),
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      if (targetFmid.isNotEmpty) ...[
+                        const SizedBox(height: 2),
+                        Text(
+                          targetFmid,
+                          style: const TextStyle(fontSize: 11.5, color: Color(0xFF64748B)),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ),
+              Expanded(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (summary.isNotEmpty)
+                        Text(
+                          summary,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontSize: 13, color: Color(0xFF334155)),
+                        ),
+                      if (changedFields.isNotEmpty) ...[
+                        if (summary.isNotEmpty) const SizedBox(height: 6),
+                        InkWell(
+                          onTap: () => _showActivityDetailsDialog(log),
+                          borderRadius: BorderRadius.circular(6),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                            decoration: BoxDecoration(
+                              color: _primaryBrown.withValues(alpha: 0.08),
+                              borderRadius: BorderRadius.circular(6),
+                              border: Border.all(color: _primaryBrown.withValues(alpha: 0.25)),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const Icon(Icons.visibility_outlined, size: 14, color: _primaryBrown),
+                                const SizedBox(width: 5),
+                                Text(
+                                  'View Changes (${changedFields.length})',
+                                  style: const TextStyle(
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.w600,
+                                    color: _primaryBrown,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ],
+                      if (summary.isEmpty && changedFields.isEmpty)
+                        const Text('-', style: TextStyle(color: Colors.grey)),
+                    ],
+                  ),
+                ),
+              ),
+              SizedBox(
+                width: 165,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  child: Text(
+                    _formatDateTime(log['created_at']),
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      color: Colors.grey.shade700,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  void _showActivityDetailsDialog(Map<String, dynamic> log) {
+    final action = (log['action'] ?? '').toString();
+    final actionLower = action.toLowerCase();
+    final isAdded = actionLower == 'added';
+    final isVerified = actionLower == 'verified';
+    final isUnverified = actionLower == 'unverified';
+    final Color accentColor = isAdded
+        ? Colors.green.shade700
+        : (isVerified
+            ? Colors.teal.shade700
+            : (isUnverified ? Colors.red.shade600 : Colors.orange.shade800));
+    final String actionLabel = isAdded
+        ? 'Added'
+        : (isVerified ? 'Verified' : (isUnverified ? 'Unverified' : 'Edited'));
+    final roleLabel = (log['actor_role_label'] ?? 'Manager').toString();
+    final isCoord = roleLabel.toLowerCase() == 'coordinator';
+    final actorName = (log['actor_name'] ?? roleLabel).toString();
+    final actorFmid = (log['actor_fmid'] ?? '').toString().trim();
+    final targetName = (log['target_member_name'] ?? 'Member').toString();
+    final targetFmid = (log['target_member_fmid'] ?? '').toString().trim();
+    final summary = (log['summary'] ?? '').toString().trim();
+    final changedFields = log['changed_fields'] is Map
+        ? Map<String, dynamic>.from(log['changed_fields'] as Map)
+        : <String, dynamic>{};
+
+    showDialog(
+      context: context,
+      builder: (ctx) {
+        return Dialog(
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              maxWidth: 560,
+              maxHeight: MediaQuery.of(ctx).size.height * 0.85,
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
+                  decoration: const BoxDecoration(
+                    color: Color(0xFF2D1B18),
+                    borderRadius: BorderRadius.only(
+                      topLeft: Radius.circular(14),
+                      topRight: Radius.circular(14),
+                    ),
+                  ),
+                  child: Row(
+                    children: [
+                      const Expanded(
+                        child: Text(
+                          'Activity Details',
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontSize: 16,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                      ),
+                      IconButton(
+                        icon: const Icon(Icons.close, color: Colors.white70, size: 20),
+                        padding: EdgeInsets.zero,
+                        constraints: const BoxConstraints(),
+                        onPressed: () => Navigator.of(ctx).pop(),
+                      ),
+                    ],
+                  ),
+                ),
+                Flexible(
+                  child: SingleChildScrollView(
+                    padding: const EdgeInsets.all(20),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 6,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            _buildBadge(actionLabel, accentColor),
+                            _buildBadge(
+                              roleLabel,
+                              isCoord ? Colors.blue.shade700 : Colors.purple.shade700,
+                            ),
+                            Text(
+                              _formatDateTime(log['created_at']),
+                              style: TextStyle(fontSize: 12.5, color: Colors.grey.shade600),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 14),
+                        Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.all(14),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFF8FAFC),
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(color: const Color(0xFFE2E8F0)),
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              _dialogMetaRow(
+                                'Performed By',
+                                actorFmid.isNotEmpty ? '$actorName ($actorFmid)' : actorName,
+                              ),
+                              const SizedBox(height: 6),
+                              _dialogMetaRow(
+                                'Member',
+                                targetFmid.isNotEmpty ? '$targetName ($targetFmid)' : targetName,
+                              ),
+                              if (summary.isNotEmpty) ...[
+                                const SizedBox(height: 6),
+                                _dialogMetaRow('Summary', summary),
+                              ],
+                            ],
+                          ),
+                        ),
+                        if (changedFields.isNotEmpty) ...[
+                          const SizedBox(height: 16),
+                          Text(
+                            'Updated Fields (${changedFields.length})',
+                            style: const TextStyle(
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.bold,
+                              color: _darkBrown,
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          Container(
+                            decoration: BoxDecoration(
+                              borderRadius: BorderRadius.circular(10),
+                              border: Border.all(color: const Color(0xFFE2E8F0)),
+                            ),
+                            child: ClipRRect(
+                              borderRadius: BorderRadius.circular(10),
+                              child: Column(
+                                children: [
+                                  Container(
+                                    color: const Color(0xFFF1F5F9),
+                                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+                                    child: const Row(
+                                      children: [
+                                        Expanded(
+                                          flex: 3,
+                                          child: Text(
+                                            'FIELD',
+                                            style: TextStyle(
+                                              fontSize: 11.5,
+                                              fontWeight: FontWeight.bold,
+                                              color: Color(0xFF475569),
+                                            ),
+                                          ),
+                                        ),
+                                        Expanded(
+                                          flex: 4,
+                                          child: Text(
+                                            'OLD VALUE',
+                                            style: TextStyle(
+                                              fontSize: 11.5,
+                                              fontWeight: FontWeight.bold,
+                                              color: Color(0xFF475569),
+                                            ),
+                                          ),
+                                        ),
+                                        Expanded(
+                                          flex: 4,
+                                          child: Text(
+                                            'NEW VALUE',
+                                            style: TextStyle(
+                                              fontSize: 11.5,
+                                              fontWeight: FontWeight.bold,
+                                              color: Color(0xFF475569),
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                  for (int i = 0; i < changedFields.length; i++) ...[
+                                    const Divider(height: 1, color: Color(0xFFE2E8F0)),
+                                    Builder(
+                                      builder: (_) {
+                                        final entry = changedFields.entries.elementAt(i);
+                                        final diff = entry.value is Map
+                                            ? Map<String, dynamic>.from(entry.value as Map)
+                                            : <String, dynamic>{};
+                                        final oldVal = (diff['old'] ?? '—').toString();
+                                        final newVal = (diff['new'] ?? '—').toString();
+                                        return Container(
+                                          color: i.isOdd ? const Color(0xFFFDFCFB) : Colors.white,
+                                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                                          child: Row(
+                                            crossAxisAlignment: CrossAxisAlignment.start,
+                                            children: [
+                                              Expanded(
+                                                flex: 3,
+                                                child: Text(
+                                                  entry.key,
+                                                  style: const TextStyle(
+                                                    fontSize: 12.5,
+                                                    fontWeight: FontWeight.w600,
+                                                    color: _darkBrown,
+                                                  ),
+                                                ),
+                                              ),
+                                              const SizedBox(width: 8),
+                                              Expanded(
+                                                flex: 4,
+                                                child: Text(
+                                                  oldVal,
+                                                  style: const TextStyle(
+                                                    fontSize: 12.5,
+                                                    color: Color(0xFF64748B),
+                                                  ),
+                                                ),
+                                              ),
+                                              const SizedBox(width: 8),
+                                              Expanded(
+                                                flex: 4,
+                                                child: Text(
+                                                  newVal,
+                                                  style: TextStyle(
+                                                    fontSize: 12.5,
+                                                    fontWeight: FontWeight.w600,
+                                                    color: Colors.green.shade800,
+                                                  ),
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        );
+                                      },
+                                    ),
+                                  ],
+                                ],
+                              ),
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
+                  child: Align(
+                    alignment: Alignment.centerRight,
+                    child: ElevatedButton(
+                      onPressed: () => Navigator.of(ctx).pop(),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: _primaryBrown,
+                        foregroundColor: Colors.white,
+                        elevation: 0,
+                        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                      ),
+                      child: const Text('Close', style: TextStyle(fontWeight: FontWeight.w600)),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _dialogMetaRow(String label, String value) {
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        SizedBox(
+          width: 105,
+          child: Text(
+            '$label:',
+            style: const TextStyle(
+              fontSize: 12.5,
+              fontWeight: FontWeight.w600,
+              color: Color(0xFF64748B),
+            ),
+          ),
+        ),
+        Expanded(
+          child: Text(
+            value,
+            style: const TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.w600,
+              color: _darkBrown,
+            ),
+          ),
+        ),
+      ],
     );
   }
 }

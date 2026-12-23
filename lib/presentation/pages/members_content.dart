@@ -107,6 +107,7 @@ class _MembersContentState extends State<MembersContent> {
 
   bool _showFilters = false;
   bool _showMobileOptions = false;
+  final Set<String> _verifyingMemberIds = {};
 
   final TextEditingController _searchController = TextEditingController();
   String _activeGlobalSearch = '';
@@ -121,6 +122,60 @@ class _MembersContentState extends State<MembersContent> {
       }
     });
     setState(() {});
+  }
+
+  Future<void> _toggleMemberDataVerified(String memberId, bool newValue) async {
+    if (_verifyingMemberIds.contains(memberId)) return;
+    setState(() {
+      _verifyingMemberIds.add(memberId);
+    });
+    try {
+      final response = await http.post(
+        Uri.parse(ApiConfig.verifyMemberData(memberId)),
+        headers: {'Content-Type': 'application/json'},
+        body: jsonEncode({
+          'verified': newValue,
+          'actor_id': widget.userId,
+          'actor_role': widget.role,
+        }),
+      );
+      if (!mounted) return;
+      if (response.statusCode == 200) {
+        final resData = jsonDecode(response.body);
+        setState(() {
+          for (final m in _members) {
+            if (m is Map && m['Id']?.toString() == memberId) {
+              m['data_verified'] = resData['data_verified'] == true;
+              m['data_verified_by'] = resData['data_verified_by'];
+              m['data_verified_at'] = resData['data_verified_at'];
+              break;
+            }
+          }
+        });
+      } else {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Failed to update verified data status'),
+            backgroundColor: Colors.red,
+          ),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Connection error while updating verified data status'),
+            backgroundColor: Colors.red,
+          ),
+        );
+      }
+    } finally {
+      if (mounted) {
+        setState(() {
+          _verifyingMemberIds.remove(memberId);
+        });
+      }
+    }
   }
 
   void _clearSearch() {
@@ -833,7 +888,7 @@ class _MembersContentState extends State<MembersContent> {
 
                     final isNarrow = constraints.maxWidth < 600;
                     final bool showTrackingCols = widget.role == 1 || widget.role == 4;
-                    final double rightWidth = showTrackingCols ? 1080 : 740;
+                    final double rightWidth = showTrackingCols ? 1380 : 740;
 
 
 
@@ -866,6 +921,8 @@ class _MembersContentState extends State<MembersContent> {
                               _buildHeaderCell(isTa ? 'à®•à®Ÿà¯ˆà®šà®¿ à®‰à®³à¯à®¨à¯à®´à¯ˆà®µà¯' : 'LAST LOGIN', 150),
 
                               if (showTrackingCols) ...[
+                                _buildHeaderCell(isTa ? 'சரிபார்க்கப்பட்டது' : 'VERIFIED DATA', 130),
+                                _buildHeaderCell(isTa ? 'இறுதியாக சரிபார்த்தவர்' : 'FINALLY VERIFIED BY', 170),
                                 _buildHeaderCell(isTa ? 'சேர்த்தவர்' : 'ADDED BY', 170),
                                 _buildHeaderCell(isTa ? 'திருத்தியவர்' : 'LAST EDITED BY', 170),
                               ],
@@ -975,6 +1032,12 @@ class _MembersContentState extends State<MembersContent> {
                                         rejectReason: rejectReason,
 
                                         showTrackingCols: showTrackingCols,
+
+                                        isDataVerified: member['data_verified'] == true || member['data_verified'] == 1 || member['data_verified']?.toString().toLowerCase() == 'true',
+
+                                        dataVerifiedBy: (member['data_verified_by'] ?? '').toString(),
+
+                                        dataVerifiedAt: member['data_verified_at'] != null ? member['data_verified_at'].toString().replaceAll('T', ' ').substring(0, member['data_verified_at'].toString().length >= 16 ? 16 : member['data_verified_at'].toString().length) : '',
 
                                         addedByName: (member['added_by_name'] ?? '').toString(),
 
@@ -3430,7 +3493,7 @@ class _MembersContentState extends State<MembersContent> {
 
 
 
-  Widget _buildScrollableTableRow(String role, String district, String taluk, String panchayat, String village, String memberId, String name, String familyId, String lastLogin, bool isDisabled, String mobile, {bool isPrivilege = false, bool isRejected = false, String rejectReason = '', bool showTrackingCols = false, String addedByName = '', String addedByRole = '', String addedAt = '', String lastEditedByName = '', String lastEditedByRole = '', String lastEditedAt = '', String lastEditedSummary = ''}) {
+  Widget _buildScrollableTableRow(String role, String district, String taluk, String panchayat, String village, String memberId, String name, String familyId, String lastLogin, bool isDisabled, String mobile, {bool isPrivilege = false, bool isRejected = false, String rejectReason = '', bool showTrackingCols = false, bool isDataVerified = false, String dataVerifiedBy = '', String dataVerifiedAt = '', String addedByName = '', String addedByRole = '', String addedAt = '', String lastEditedByName = '', String lastEditedByRole = '', String lastEditedAt = '', String lastEditedSummary = ''}) {
 
     final isTa = Localizations.localeOf(context).languageCode == 'ta';
 
@@ -3545,6 +3608,14 @@ class _MembersContentState extends State<MembersContent> {
               _buildDataCell(lastLogin, 150),
 
               if (showTrackingCols) ...[
+                _buildDataCell('', 130, child: _buildVerifiedDataCell(memberId, isDataVerified, dataVerifiedBy, dataVerifiedAt)),
+                _buildDataCell(
+                  '',
+                  170,
+                  child: isDataVerified && dataVerifiedBy.trim().isNotEmpty
+                      ? _buildActorCell(dataVerifiedBy, 'Manager', dataVerifiedAt)
+                      : const Text('-', style: TextStyle(fontSize: 12, color: Colors.grey)),
+                ),
                 _buildDataCell('', 170, child: _buildActorCell(addedByName, addedByRole, addedAt)),
                 _buildDataCell('', 170, child: _buildActorCell(lastEditedByName, lastEditedByRole, lastEditedAt, summary: lastEditedSummary)),
               ],
@@ -3562,6 +3633,79 @@ class _MembersContentState extends State<MembersContent> {
   }
 
 
+
+  Widget _buildVerifiedDataCell(String memberId, bool isVerified, String verifiedBy, String verifiedAt) {
+    final isTa = Localizations.localeOf(context).languageCode == 'ta';
+    final isUpdating = _verifyingMemberIds.contains(memberId);
+    final label = isVerified ? (isTa ? 'ஆம்' : 'Yes') : (isTa ? 'இல்லை' : 'No');
+    final tooltipMsg = isVerified
+        ? [
+            if (verifiedBy.isNotEmpty) 'Verified by $verifiedBy' else 'Verified by Manager',
+            if (verifiedAt.isNotEmpty) verifiedAt,
+            'Click to uncheck',
+          ].join('\n')
+        : 'Click to mark member data as verified';
+
+    return Tooltip(
+      message: tooltipMsg,
+      child: InkWell(
+        onTap: isUpdating ? null : () => _toggleMemberDataVerified(memberId, !isVerified),
+        borderRadius: BorderRadius.circular(6),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+          child: isUpdating
+              ? const SizedBox(
+                  width: 16,
+                  height: 16,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              : Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    SizedBox(
+                      width: 20,
+                      height: 20,
+                      child: Checkbox(
+                        value: isVerified,
+                        onChanged: (val) {
+                          if (val != null) {
+                            _toggleMemberDataVerified(memberId, val);
+                          }
+                        },
+                        visualDensity: VisualDensity.compact,
+                        materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        activeColor: Colors.green.shade700,
+                        side: BorderSide(
+                          color: isVerified ? Colors.green.shade700 : Colors.red.shade400,
+                          width: 1.5,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                      decoration: BoxDecoration(
+                        color: isVerified ? Colors.green.shade50 : Colors.red.shade50,
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(
+                          color: isVerified ? Colors.green.shade300 : Colors.red.shade200,
+                        ),
+                      ),
+                      child: Text(
+                        label,
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.bold,
+                          color: isVerified ? Colors.green.shade800 : Colors.red.shade700,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+        ),
+      ),
+    );
+  }
 
   Widget _buildActorCell(String name, String roleLabel, String timestamp, {String summary = ''}) {
     if (name.trim().isEmpty) {
@@ -4639,53 +4783,10 @@ class _MembersContentState extends State<MembersContent> {
     }
   }
 
-  Future<void> _downloadBulkIdCards() async {
-    if (_members.isEmpty) {
-      showStatusDialog(context, title: 'Note', message: 'No members found to print ID cards.', type: DialogType.info);
-      return;
-    }
-
-    final isTa = Localizations.localeOf(context).languageCode == 'ta';
-    final int count = _totalMembersCount > 0 ? _totalMembersCount : _members.length;
-    final bool? confirm = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: Row(
-          children: [
-            const Icon(Icons.badge_outlined, color: Color(0xFFC49A3C)),
-            const SizedBox(width: 8),
-            Text(isTa ? 'அடையாள அட்டைகளை அச்சிடவா?' : 'Print ID Cards?'),
-          ],
-        ),
-        content: Text(
-          isTa
-              ? 'தற்போது வடிகட்டப்பட்ட உறுப்பினர்களுக்கு ($count உறுப்பினர்கள்) அடையாள அட்டைகளின் ஒருங்கிணைந்த PDF பதிவிறக்கப்படும். தொடரவா?'
-              : 'A combined printable PDF with ID cards for the currently filtered members ($count members) will be generated. Continue?',
-          style: const TextStyle(fontSize: 14),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: Text(isTa ? 'ரத்து' : 'Cancel'),
-          ),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: const Color(0xFFC49A3C),
-              foregroundColor: Colors.white,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-            ),
-            onPressed: () => Navigator.pop(ctx, true),
-            child: Text(isTa ? 'அச்சிடு / பதிவிறக்கு' : 'Print / Download'),
-          ),
-        ],
-      ),
-    );
-
-    if (confirm != true) return;
-
-    final query = _buildFilterQueryParams(origin: Uri.base.origin);
-    final url = '${ApiConfig.downloadBulkIdCards}?$query';
+  Future<void> _launchBulkIdCardBatch(int offset, int limit) async {
+    final origin = kIsWeb ? Uri.base.origin : ApiConfig.webOrigin;
+    final query = _buildFilterQueryParams(origin: origin);
+    final url = '${ApiConfig.downloadBulkIdCards}?$query&offset=$offset&limit=$limit';
     final uri = Uri.parse(url);
 
     if (kIsWeb) {
@@ -4695,6 +4796,347 @@ class _MembersContentState extends State<MembersContent> {
         await launchUrl(uri, mode: LaunchMode.externalApplication);
       }
     }
+  }
+
+  Future<void> _downloadBulkIdCards() async {
+    if (_members.isEmpty) {
+      showStatusDialog(context, title: 'Note', message: 'No members found to print ID cards.', type: DialogType.info);
+      return;
+    }
+
+    final isTa = Localizations.localeOf(context).languageCode == 'ta';
+    final int count = _totalMembersCount > 0 ? _totalMembersCount : _members.length;
+    int batchSize = 50;
+    final Set<int> downloadedBatches = {};
+    final TextEditingController batchSearchCtrl = TextEditingController();
+    String batchSearchQuery = '';
+
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) {
+          final int totalBatches = (count / batchSize).ceil().clamp(1, 9999);
+          final bool isMobile = MediaQuery.of(ctx).size.width < 600;
+          final String q = batchSearchQuery.trim().toLowerCase();
+          final List<int> nums = RegExp(r'\d+')
+              .allMatches(q)
+              .map((m) => int.tryParse(m.group(0) ?? ''))
+              .whereType<int>()
+              .toList();
+          final List<int> filteredBatchIndices = [
+            for (int i = 0; i < totalBatches; i++)
+              if (q.isEmpty)
+                i
+              else
+                () {
+                  final int start = i * batchSize + 1;
+                  final int rawEnd = (i + 1) * batchSize;
+                  final int end = rawEnd > count ? count : rawEnd;
+                  final String searchable =
+                      'batch ${i + 1} $start to $end $start-$end $start - $end $start – $end ${start}_to_$end';
+                  if (searchable.contains(q)) return true;
+                  if (nums.length == 1) {
+                    final n = nums[0];
+                    if ((n >= start && n <= end) || n == i + 1) return true;
+                  } else if (nums.length >= 2) {
+                    final int lo = nums[0] < nums[1] ? nums[0] : nums[1];
+                    final int hi = nums[0] > nums[1] ? nums[0] : nums[1];
+                    if (end >= lo && start <= hi) return true;
+                  }
+                  return false;
+                }()
+                  ? i
+                  : -1,
+          ].where((i) => i >= 0).toList();
+
+          return Dialog(
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+            insetPadding: EdgeInsets.symmetric(horizontal: isMobile ? 12 : 24, vertical: 24),
+            child: ConstrainedBox(
+              constraints: BoxConstraints(
+                maxWidth: 580,
+                maxHeight: MediaQuery.of(ctx).size.height * 0.85,
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
+                    decoration: const BoxDecoration(
+                      color: Color(0xFF2D1B18),
+                      borderRadius: BorderRadius.only(
+                        topLeft: Radius.circular(14),
+                        topRight: Radius.circular(14),
+                      ),
+                    ),
+                    child: Row(
+                      children: [
+                        const Icon(Icons.badge_outlined, color: Color(0xFFC49A3C), size: 22),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Text(
+                            isTa ? 'அடையாள அட்டை தொகுப்பு பதிவிறக்கம்' : 'Bulk ID Card Download',
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 16,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                        ),
+                        IconButton(
+                          icon: const Icon(Icons.close, color: Colors.white70, size: 20),
+                          padding: EdgeInsets.zero,
+                          constraints: const BoxConstraints(),
+                          onPressed: () => Navigator.pop(ctx),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 16, 20, 0),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFFFFBF7),
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: const Color(0xFFE6D5C3)),
+                      ),
+                      child: Wrap(
+                        spacing: 12,
+                        runSpacing: 8,
+                        alignment: WrapAlignment.spaceBetween,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          Text(
+                            isTa ? '$count உறுப்பினர்கள்' : '$count members selected',
+                            style: const TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                              color: Color(0xFF2D1B18),
+                            ),
+                          ),
+                          SizedBox(
+                            width: 155,
+                            child: CustomDropdownSearch(
+                              label: '',
+                              dropdownMap: const {
+                                '50': 'Batch Size: 50',
+                                '25': 'Batch Size: 25',
+                              },
+                              value: '$batchSize',
+                              height: 36,
+                              showSearch: false,
+                              borderColor: const Color(0xFFE6D5C3),
+                              focusedBorderColor: const Color(0xFF5D1712),
+                              onChanged: (val) {
+                                final parsed = int.tryParse(val ?? '');
+                                if (parsed != null && parsed != batchSize) {
+                                  setDialogState(() {
+                                    batchSize = parsed;
+                                    downloadedBatches.clear();
+                                  });
+                                }
+                              },
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
+                    child: SizedBox(
+                      height: 40,
+                      child: TextField(
+                        controller: batchSearchCtrl,
+                        onChanged: (val) => setDialogState(() => batchSearchQuery = val),
+                        style: const TextStyle(fontSize: 13, color: Color(0xFF2D1B18)),
+                        decoration: InputDecoration(
+                          hintText: isTa
+                              ? 'தொகுப்பைத் தேடு (எ.கா. 51 to 100, Batch 2)...'
+                              : 'Search batch (e.g. 51 to 100, 75, Batch 2)...',
+                          hintStyle: const TextStyle(fontSize: 12.5, color: Color(0xFF94A3B8)),
+                          prefixIcon: const Icon(Icons.search, size: 18, color: Color(0xFF64748B)),
+                          suffixIcon: batchSearchQuery.isNotEmpty
+                              ? IconButton(
+                                  icon: const Icon(Icons.close, size: 16, color: Color(0xFF64748B)),
+                                  onPressed: () {
+                                    batchSearchCtrl.clear();
+                                    setDialogState(() => batchSearchQuery = '');
+                                  },
+                                )
+                              : null,
+                          filled: true,
+                          fillColor: const Color(0xFFF8FAFC),
+                          isDense: true,
+                          contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(8),
+                            borderSide: const BorderSide(color: Color(0xFFCBD5E1)),
+                          ),
+                          enabledBorder: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(8),
+                            borderSide: const BorderSide(color: Color(0xFFCBD5E1)),
+                          ),
+                          focusedBorder: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(8),
+                            borderSide: const BorderSide(color: Color(0xFF5D1712), width: 1.5),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 10, 20, 8),
+                    child: Text(
+                      isTa
+                          ? 'பதிவிறக்க வேண்டிய தொகுப்பைத் தேர்ந்தெடுக்கவும்:'
+                          : 'Select a batch to download (downloaded batches are marked):',
+                      style: const TextStyle(fontSize: 12.5, color: Color(0xFF64748B), fontWeight: FontWeight.w500),
+                    ),
+                  ),
+                  Flexible(
+                    child: SingleChildScrollView(
+                      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 4),
+                      child: filteredBatchIndices.isEmpty
+                          ? Padding(
+                              padding: const EdgeInsets.symmetric(vertical: 28),
+                              child: Center(
+                                child: Text(
+                                  isTa ? 'பொருந்தும் தொகுப்புகள் இல்லை.' : 'No matching batches found.',
+                                  style: const TextStyle(fontSize: 13, color: Color(0xFF64748B)),
+                                ),
+                              ),
+                            )
+                          : Column(
+                              children: [
+                                for (final int i in filteredBatchIndices) ...[
+                            Builder(
+                              builder: (_) {
+                                final int start = i * batchSize + 1;
+                                final int rawEnd = (i + 1) * batchSize;
+                                final int end = rawEnd > count ? count : rawEnd;
+                                final int batchCount = end - start + 1;
+                                final int offset = i * batchSize;
+                                final bool isDone = downloadedBatches.contains(i);
+
+                                return Container(
+                                  margin: const EdgeInsets.only(bottom: 10),
+                                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                                  decoration: BoxDecoration(
+                                    color: isDone ? Colors.green.shade50.withValues(alpha: 0.65) : Colors.white,
+                                    borderRadius: BorderRadius.circular(10),
+                                    border: Border.all(
+                                      color: isDone ? Colors.green.shade300 : const Color(0xFFE2E8F0),
+                                    ),
+                                  ),
+                                  child: Row(
+                                    children: [
+                                      Icon(
+                                        isDone ? Icons.check_circle : Icons.badge_outlined,
+                                        size: 20,
+                                        color: isDone ? Colors.green.shade700 : const Color(0xFF5D1712),
+                                      ),
+                                      const SizedBox(width: 12),
+                                      Expanded(
+                                        child: Column(
+                                          crossAxisAlignment: CrossAxisAlignment.start,
+                                          children: [
+                                            Text(
+                                              isTa
+                                                  ? 'தொகுப்பு ${i + 1}: உறுப்பினர்கள் $start – $end'
+                                                  : 'Batch ${i + 1}: Members $start – $end',
+                                              style: const TextStyle(
+                                                fontSize: 13.5,
+                                                fontWeight: FontWeight.bold,
+                                                color: Color(0xFF2D1B18),
+                                              ),
+                                            ),
+                                            const SizedBox(height: 2),
+                                            Text(
+                                              '$batchCount ID card${batchCount == 1 ? '' : 's'} • Kaadaikulam_ID_Cards_${start}_to_$end.pdf',
+                                              style: const TextStyle(fontSize: 11.5, color: Color(0xFF64748B)),
+                                              overflow: TextOverflow.ellipsis,
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                      const SizedBox(width: 10),
+                                      if (isDone)
+                                        OutlinedButton.icon(
+                                          onPressed: () {
+                                            _launchBulkIdCardBatch(offset, batchSize);
+                                          },
+                                          icon: Icon(Icons.check, size: 15, color: Colors.green.shade700),
+                                          label: Text(
+                                            isTa ? 'பதிவிறக்கப்பட்டது' : 'Downloaded',
+                                            style: TextStyle(
+                                              fontSize: 12,
+                                              fontWeight: FontWeight.w600,
+                                              color: Colors.green.shade800,
+                                            ),
+                                          ),
+                                          style: OutlinedButton.styleFrom(
+                                            side: BorderSide(color: Colors.green.shade400),
+                                            backgroundColor: Colors.white,
+                                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                                          ),
+                                        )
+                                      else
+                                        ElevatedButton.icon(
+                                          onPressed: () {
+                                            setDialogState(() => downloadedBatches.add(i));
+                                            _launchBulkIdCardBatch(offset, batchSize);
+                                          },
+                                          icon: const Icon(Icons.download_rounded, size: 16),
+                                          label: Text(
+                                            isTa ? 'பதிவிறக்கு' : 'Download',
+                                            style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
+                                          ),
+                                          style: ElevatedButton.styleFrom(
+                                            backgroundColor: const Color(0xFF5D1712),
+                                            foregroundColor: Colors.white,
+                                            elevation: 0,
+                                            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+                                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                                          ),
+                                        ),
+                                    ],
+                                  ),
+                                );
+                              },
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                  ),
+                  Container(
+                    padding: const EdgeInsets.fromLTRB(20, 10, 20, 16),
+                    decoration: const BoxDecoration(
+                      border: Border(top: BorderSide(color: Color(0xFFE2E8F0))),
+                    ),
+                    child: Align(
+                      alignment: Alignment.centerRight,
+                      child: TextButton(
+                        onPressed: () => Navigator.pop(ctx),
+                        child: Text(
+                          isTa ? 'மூடு' : 'Close',
+                          style: const TextStyle(fontWeight: FontWeight.w600, color: Color(0xFF5D1712)),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
+    batchSearchCtrl.dispose();
   }
 
   Future<void> _downloadMembersData() async {

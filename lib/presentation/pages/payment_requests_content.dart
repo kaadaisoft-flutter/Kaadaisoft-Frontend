@@ -563,7 +563,7 @@ class _PaymentRequestsContentState extends State<PaymentRequestsContent> {
                 : (req['paymenttype'] ?? '-'),
             120,
           ),
-          _buildDataCell(req['transactionid'] ?? req['checkqueno'] ?? req['upitransactionid'] ?? '-', 180),
+          _buildDataCell(req['transactionid'] ?? req['checkqueno'] ?? req['upitransactionid'] ?? req['cash_receipt_number'] ?? '-', 180),
           _buildDataCell(req['paymentdate'] ?? req['receiptdate'] ?? '-', 120),
           _buildDataCell(req['status'] ?? 'Pending', 120),
           _buildDataCell(req['receivedby'] ?? '-', 180),

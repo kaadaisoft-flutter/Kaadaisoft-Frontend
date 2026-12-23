@@ -1582,11 +1582,8 @@ class _AdminDashboardState extends State<AdminDashboard> with SingleTickerProvid
           ),
         );
       }
-      return Padding(
-        padding: contentPadding,
-        child: const MemberActivityLogContent(
-          key: ValueKey('Member Activity Log'),
-        ),
+      return const MemberActivityLogContent(
+        key: ValueKey('Member Activity Log'),
       );
     }
 
