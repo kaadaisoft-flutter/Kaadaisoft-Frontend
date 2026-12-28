@@ -263,7 +263,7 @@ const List<String> kProfessionOptions = [
 
   // Agriculture & Allied
   'Farmer',
-  'Farmer – Agriculture',
+  'Farmer - Agriculture',
   'Dairy Farmer',
   'Poultry Farmer',
   'Animal Husbandry',

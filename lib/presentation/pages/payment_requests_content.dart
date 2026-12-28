@@ -19,13 +19,37 @@ class PaymentRequestsContent extends StatefulWidget {
 
 class _PaymentRequestsContentState extends State<PaymentRequestsContent> {
   bool _isLoading = true;
+  bool _isLoadingDonations = true;
+  int _activeTab = 0; // 0 = Event Payments, 1 = Donations
   List<dynamic> _requests = [];
+  List<dynamic> _donationRequests = [];
   final ScrollController _scrollController = ScrollController();
+  final ScrollController _donationScrollController = ScrollController();
 
   @override
   void initState() {
     super.initState();
     _fetchRequests();
+    _fetchDonationRequests();
+  }
+
+  Future<void> _fetchDonationRequests() async {
+    setState(() => _isLoadingDonations = true);
+    try {
+      final response = await http.get(Uri.parse('${ApiConfig.donationRequests}?status=Pending'));
+      if (response.statusCode == 200) {
+        final data = jsonDecode(response.body);
+        if (data['status'] == 'success' && mounted) {
+          setState(() {
+            _donationRequests = List<dynamic>.from(data['data'] ?? []);
+          });
+        }
+      }
+    } catch (e) {
+      debugPrint('Error fetching donation requests: $e');
+    } finally {
+      if (mounted) setState(() => _isLoadingDonations = false);
+    }
   }
 
   Future<void> _fetchRequests() async {
@@ -52,7 +76,78 @@ class _PaymentRequestsContentState extends State<PaymentRequestsContent> {
   @override
   void dispose() {
     _scrollController.dispose();
+    _donationScrollController.dispose();
     super.dispose();
+  }
+
+  Future<void> _approveDonation(int id) async {
+    final bool confirm = await showDialog<bool>(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            title: const Text('Confirm Approval'),
+            content: const Text('Are you sure you want to approve this donation request?'),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+              ElevatedButton(
+                onPressed: () => Navigator.pop(ctx, true),
+                style: ElevatedButton.styleFrom(backgroundColor: Colors.green),
+                child: const Text('Approve', style: TextStyle(color: Colors.white)),
+              ),
+            ],
+          ),
+        ) ??
+        false;
+    if (!confirm) return;
+    try {
+      final res = await http.post(Uri.parse(ApiConfig.approveDonation(id)));
+      if (res.statusCode == 200 && mounted) {
+        showStatusDialog(context, title: 'Success', message: 'Donation Request Approved', type: DialogType.success);
+        _fetchDonationRequests();
+      }
+    } catch (e) {
+      debugPrint('Error approving donation: $e');
+    }
+  }
+
+  Future<void> _rejectDonation(int id) async {
+    final reasonCtrl = TextEditingController();
+    final String? reason = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Reject Donation Request'),
+        content: TextField(
+          controller: reasonCtrl,
+          maxLines: 2,
+          decoration: const InputDecoration(
+            hintText: 'Enter rejection reason (optional)',
+            border: OutlineInputBorder(),
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+          ElevatedButton(
+            onPressed: () => Navigator.pop(ctx, reasonCtrl.text.trim()),
+            style: ElevatedButton.styleFrom(backgroundColor: Colors.red),
+            child: const Text('Reject', style: TextStyle(color: Colors.white)),
+          ),
+        ],
+      ),
+    );
+    reasonCtrl.dispose();
+    if (reason == null) return;
+    try {
+      final res = await http.post(
+        Uri.parse(ApiConfig.rejectDonation(id)),
+        headers: {'Content-Type': 'application/json'},
+        body: jsonEncode({'reject_reason': reason}),
+      );
+      if (res.statusCode == 200 && mounted) {
+        showStatusDialog(context, title: 'Rejected', message: 'Donation Request Rejected', type: DialogType.info);
+        _fetchDonationRequests();
+      }
+    } catch (e) {
+      debugPrint('Error rejecting donation: $e');
+    }
   }
 
   Future<void> _approveRequest(int id) async {
@@ -417,8 +512,19 @@ class _PaymentRequestsContentState extends State<PaymentRequestsContent> {
             ),
           ],
         ),
-        const SizedBox(height: 24),
-        
+        const SizedBox(height: 16),
+        Wrap(
+          spacing: 10,
+          runSpacing: 8,
+          children: [
+            _buildTabButton(0, 'Event Payments', _requests.length),
+            _buildTabButton(1, 'Donations', _donationRequests.length),
+          ],
+        ),
+        const SizedBox(height: 18),
+        if (_activeTab == 1)
+          _buildDonationsTableSection()
+        else
         // Table Section
         Container(
           decoration: BoxDecoration(
@@ -590,6 +696,171 @@ class _PaymentRequestsContentState extends State<PaymentRequestsContent> {
         ),
         textAlign: TextAlign.center,
         overflow: TextOverflow.ellipsis,
+      ),
+    );
+  }
+
+  Widget _buildTabButton(int index, String label, int count) {
+    final bool active = _activeTab == index;
+    return InkWell(
+      onTap: () => setState(() => _activeTab = index),
+      borderRadius: BorderRadius.circular(10),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+        decoration: BoxDecoration(
+          color: active ? const Color(0xFF5D1712) : Colors.white,
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(color: active ? const Color(0xFF5D1712) : const Color(0xFFE2E8F0)),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              label,
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.bold,
+                color: active ? Colors.white : const Color(0xFF334155),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+              decoration: BoxDecoration(
+                color: active ? const Color(0xFFC49A3C) : const Color(0xFFF1F5F9),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Text(
+                '$count',
+                style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.bold,
+                  color: active ? const Color(0xFF2D1B18) : const Color(0xFF475569),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildDonationsTableSection() {
+    return Container(
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(8),
+        boxShadow: [
+          BoxShadow(color: Colors.black.withValues(alpha: 0.05), blurRadius: 10, offset: const Offset(0, 4)),
+        ],
+      ),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(8),
+        child: Scrollbar(
+          controller: _donationScrollController,
+          thumbVisibility: true,
+          child: SingleChildScrollView(
+            controller: _donationScrollController,
+            scrollDirection: Axis.horizontal,
+            child: SizedBox(
+              width: 1480,
+              child: Column(
+                children: [
+                  Container(
+                    color: const Color(0xFF2D1B18),
+                    height: 48,
+                    child: Row(
+                      children: [
+                        _buildHeaderCell('MEMBER ID', 130),
+                        _buildHeaderCell('NAME', 170),
+                        _buildHeaderCell('ACTIONS', 160),
+                        _buildHeaderCell('AMOUNT', 120),
+                        _buildHeaderCell('PURPOSE', 180),
+                        _buildHeaderCell('METHOD', 130),
+                        _buildHeaderCell('REF / RECEIPT NO', 180),
+                        _buildHeaderCell('DATE', 120),
+                        _buildHeaderCell('RECEIVER', 190),
+                        _buildHeaderCell('STATUS', 100, hasDivider: false),
+                      ],
+                    ),
+                  ),
+                  _isLoadingDonations
+                      ? const Padding(
+                          padding: EdgeInsets.all(48.0),
+                          child: Center(child: CircularProgressIndicator()),
+                        )
+                      : _donationRequests.isEmpty
+                          ? const Padding(
+                              padding: EdgeInsets.all(48.0),
+                              child: Center(child: Text('No pending donation requests.', style: TextStyle(color: Colors.black54))),
+                            )
+                          : ListView.separated(
+                              shrinkWrap: true,
+                              physics: const NeverScrollableScrollPhysics(),
+                              itemCount: _donationRequests.length,
+                              separatorBuilder: (_, _) => const Divider(height: 1),
+                              itemBuilder: (context, index) {
+                                final d = _donationRequests[index];
+                                final ref = d['transaction_id'] ?? d['check_no'] ?? d['upi_id'] ?? d['cash_receipt_number'] ?? '-';
+                                final method = (d['payment_method'] == 'Bank' && (d['transfer_type'] ?? '').toString().trim().isNotEmpty)
+                                    ? 'Bank (${d['transfer_type']})'
+                                    : (d['payment_method'] ?? '-').toString();
+                                final amt = double.tryParse((d['amount'] ?? 0).toString()) ?? 0;
+                                return Container(
+                                  height: 46,
+                                  color: index % 2 == 0 ? Colors.white : const Color(0xFFF8FAFC),
+                                  child: Row(
+                                    children: [
+                                      _buildDataCell((d['Familymembershipid'] ?? d['familymembershipid'] ?? '-').toString(), 130, isBlue: true),
+                                      _buildDataCell((d['member_name'] ?? '-').toString(), 170, isBold: true),
+                                      _buildDataCell('', 160, child: Row(
+                                        mainAxisAlignment: MainAxisAlignment.center,
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          if ((d['receipt_image_path'] ?? '').toString().isNotEmpty)
+                                            IconButton(
+                                              onPressed: () => _viewReceipt(d['receipt_image_path']),
+                                              icon: const Icon(Icons.receipt_long, size: 18),
+                                              color: Colors.blue,
+                                              tooltip: 'View Proof',
+                                              constraints: const BoxConstraints(),
+                                              padding: const EdgeInsets.symmetric(horizontal: 6),
+                                            ),
+                                          IconButton(
+                                            onPressed: () => _approveDonation(int.parse((d['Id'] ?? d['id']).toString())),
+                                            icon: const Icon(Icons.check_circle, size: 18),
+                                            color: Colors.green,
+                                            tooltip: 'Approve',
+                                            constraints: const BoxConstraints(),
+                                            padding: const EdgeInsets.symmetric(horizontal: 6),
+                                          ),
+                                          IconButton(
+                                            onPressed: () => _rejectDonation(int.parse((d['Id'] ?? d['id']).toString())),
+                                            icon: const Icon(Icons.cancel, size: 18),
+                                            color: Colors.red,
+                                            tooltip: 'Reject',
+                                            constraints: const BoxConstraints(),
+                                            padding: const EdgeInsets.symmetric(horizontal: 6),
+                                          ),
+                                        ],
+                                      )),
+                                      _buildDataCell('₹${amt.toStringAsFixed(0)}', 120, isBold: true),
+                                      _buildDataCell((d['purpose'] ?? 'General Fund').toString(), 180),
+                                      _buildDataCell(method, 130),
+                                      _buildDataCell(ref.toString(), 180),
+                                      _buildDataCell((d['payment_date'] ?? '-').toString(), 120),
+                                      _buildDataCell((d['received_by'] ?? '-').toString(), 190),
+                                      _buildDataCell((d['approval_status'] ?? 'Pending').toString(), 100, hasDivider: false),
+                                    ],
+                                  ),
+                                );
+                              },
+                            ),
+                ],
+              ),
+            ),
+          ),
+        ),
       ),
     );
   }

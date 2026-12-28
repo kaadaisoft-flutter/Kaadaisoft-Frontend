@@ -26,6 +26,7 @@ import '../widgets/payment_form.dart';
 import '../widgets/receipt_dialog.dart';
 import '../../utils/api_config.dart';
 import 'payment_requests_content.dart';
+import 'donations_content.dart';
 import '../../services/fcm_service.dart';
 import '../../services/session_manager.dart';
 import '../../utils/notification_helper.dart';
@@ -77,7 +78,7 @@ class _AdminDashboardState extends State<AdminDashboard> with SingleTickerProvid
       'titleEn': 'Events & Finance',
       'titleTa': 'நிகழ்வுகள் & நிதி',
       'icon': Icons.account_balance_wallet_outlined,
-      'items': ['Events', 'Payments', 'Payment Requests', 'Attendance'],
+      'items': ['Events', 'Payments', 'Donations', 'Payment Requests', 'Attendance'],
     },
     {
       'id': 'reports',
@@ -1176,6 +1177,7 @@ class _AdminDashboardState extends State<AdminDashboard> with SingleTickerProvid
       {'title': 'Members', 'icon': Icons.group_outlined, 'color': const Color(0xFF8B5CF6)},
       {'title': 'Events', 'icon': Icons.list_alt, 'color': const Color(0xFFEC4899)},
       {'title': 'Payments', 'icon': Icons.credit_card, 'color': const Color(0xFF14B8A6)},
+      {'title': 'Donations', 'icon': Icons.volunteer_activism_outlined, 'color': const Color(0xFFD97706)},
       {'title': 'Attendance', 'icon': Icons.how_to_reg, 'color': const Color(0xFF10B981)},
       {'title': 'Reports', 'icon': Icons.file_copy_outlined, 'color': const Color(0xFFF97316)},
       {'title': 'Update Requests', 'icon': Icons.person_add_alt_1, 'color': const Color(0xFF06B6D4)},
@@ -1193,6 +1195,7 @@ class _AdminDashboardState extends State<AdminDashboard> with SingleTickerProvid
         item['title'] == 'Lawyers' || 
         item['title'] == 'Events' || 
         item['title'] == 'Payments' || 
+        item['title'] == 'Donations' || 
         item['title'] == 'ID Card Benefits' ||
         (!kIsWeb && _canScanAttendance && item['title'] == 'Attendance') ||
         item['title'] == 'Logout'
@@ -1584,6 +1587,14 @@ class _AdminDashboardState extends State<AdminDashboard> with SingleTickerProvid
       }
       return const MemberActivityLogContent(
         key: ValueKey('Member Activity Log'),
+      );
+    }
+
+    if (_activeItem == 'Donations') {
+      return DonationsContent(
+        key: const ValueKey('Donations'),
+        userId: widget.userId,
+        role: widget.userRole,
       );
     }
 
@@ -2216,6 +2227,9 @@ class _AdminDashboardState extends State<AdminDashboard> with SingleTickerProvid
       case 'Members': return loc?.members ?? title;
       case 'Events': return loc?.events ?? title;
       case 'Payments': return loc?.payments ?? title;
+      case 'Donations':
+        final isTa = Provider.of<LocaleProvider>(context, listen: false).locale.languageCode == 'ta';
+        return isTa ? 'நன்கொடைகள்' : 'Donations';
       case 'Reports': return loc?.reports ?? title;
       case 'Update Requests': return loc?.updateRequests ?? title;
       case 'Payment Requests': return loc?.paymentRequests ?? title;

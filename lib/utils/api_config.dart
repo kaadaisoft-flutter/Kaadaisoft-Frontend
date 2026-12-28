@@ -57,6 +57,13 @@ class ApiConfig {
   static String get getPaymentRequests => '$baseUrl/api/payment-requests';
   static String approvePaymentRequest(int id) => '$baseUrl/api/payment-requests/approve/$id';
   static String rejectPaymentRequest(int id) => '$baseUrl/api/payment-requests/reject/$id';
+
+  // Donations
+  static String get submitDonation => '$baseUrl/api/donations/submit';
+  static String myDonations(dynamic userId) => '$baseUrl/api/donations/my/$userId';
+  static String get donationRequests => '$baseUrl/api/donations/requests';
+  static String approveDonation(int id) => '$baseUrl/api/donations/approve/$id';
+  static String rejectDonation(int id) => '$baseUrl/api/donations/reject/$id';
   
   static String get sendWhatsappInvitations => '$baseUrl/api/send-whatsapp-invitations';
   static String sendIndividualInvite(String id) => '$baseUrl/api/send-individual-invite/$id';
