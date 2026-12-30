@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'package:file_picker/file_picker.dart';
 import 'package:intl/intl.dart';
+import 'package:qr_flutter/qr_flutter.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../widgets/custom_dialog.dart';
 import '../widgets/custom_dropdown_search.dart';
@@ -173,6 +174,31 @@ class _DonationFormState extends State<DonationForm> {
     }
   }
 
+  List<String> _getVillageCoordinatorNames() {
+    final memberVillage = (widget.memberData['Village'] ?? widget.memberData['village'] ?? '')
+        .toString()
+        .trim()
+        .toLowerCase();
+    if (memberVillage.isEmpty) return [];
+    return _coordinatorsList
+        .where((c) {
+          final assigned = (c['VillageNames'] ?? c['villagenames'] ?? '').toString().trim();
+          if (assigned.isNotEmpty) {
+            final villages = assigned
+                .split(',')
+                .map((v) => v.trim().toLowerCase())
+                .where((v) => v.isNotEmpty);
+            return villages.contains(memberVillage);
+          }
+          final fallbackVillage = (c['Village'] ?? c['village'] ?? '').toString().trim().toLowerCase();
+          return fallbackVillage == memberVillage;
+        })
+        .map((c) => (c['Name'] ?? c['name'] ?? '').toString().trim())
+        .where((n) => n.isNotEmpty)
+        .toSet()
+        .toList();
+  }
+
   void _onReceiverTypeChanged(String? type) async {
     if (type == null) return;
     setState(() {
@@ -188,6 +214,11 @@ class _DonationFormState extends State<DonationForm> {
       setState(() {
         _receiverController.text = village.isNotEmpty ? 'Village Account - $village' : 'Village Account';
       });
+    } else if (type == 'Coordinator') {
+      final coordNames = _getVillageCoordinatorNames();
+      if (coordNames.length == 1) {
+        setState(() => _receiverController.text = coordNames.first);
+      }
     } else if (type == 'Manager') {
       final prefs = await SharedPreferences.getInstance();
       final currentUserName = (prefs.getString('userName') ?? '').trim();
@@ -524,7 +555,18 @@ class _DonationFormState extends State<DonationForm> {
           Text('ID: ${m['Familymembershipid'] ?? '-'}', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: Color(0xFF5D1712))),
           if (fullAddr.isNotEmpty) ...[
             const SizedBox(height: 8),
-            Text(fullAddr, style: const TextStyle(fontSize: 12, color: Color(0xFF64748B))),
+            Text.rich(
+              TextSpan(
+                text: '${_t('Address', 'முகவரி')}: ',
+                style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: Color(0xFF2D1B18)),
+                children: [
+                  TextSpan(
+                    text: fullAddr,
+                    style: const TextStyle(fontSize: 12, fontWeight: FontWeight.normal, color: Color(0xFF64748B)),
+                  ),
+                ],
+              ),
+            ),
           ],
         ],
       ),
@@ -775,19 +817,83 @@ class _DonationFormState extends State<DonationForm> {
             ),
           ] else if (_paymentMethod == 'UPI') ...[
             const SizedBox(height: 16),
-            Container(
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: const Color(0xFFFFFBF7),
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: const Color(0xFFE6D5C3)),
-              ),
-              child: const Text(
-                'UPI ID: kadaikulanarpanimandram@iob\nAccount: Poondurai Kadaikula Makkal Narpani Mandram',
-                style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: Color(0xFF2D1B18)),
+            Center(
+              child: Column(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(16),
+                      border: Border.all(color: const Color(0xFFE2E8F0)),
+                      boxShadow: [
+                        BoxShadow(
+                          color: Colors.black.withValues(alpha: 0.05),
+                          blurRadius: 10,
+                          offset: const Offset(0, 4),
+                        ),
+                      ],
+                    ),
+                    child: QrImageView(
+                      data: 'upi://pay?pa=KADAIKULANARPANIMANDRAM@iob&pn=Poondurai%20Kaadaikulam%20Narpanimandram&cu=INR',
+                      version: QrVersions.auto,
+                      size: isMobile ? 170.0 : 200.0,
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  const Text(
+                    'UPI ID:',
+                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Color(0xFF64748B)),
+                  ),
+                  const SizedBox(height: 6),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFF8FAFC),
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(color: const Color(0xFFE2E8F0)),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Flexible(
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: Text(
+                              'KADAIKULANARPANIMANDRAM@iob',
+                              style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.bold, color: Color(0xFF5D1712)),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        IconButton(
+                          icon: const Icon(Icons.copy, size: 18, color: Color(0xFF5D1712)),
+                          tooltip: _t('Copy UPI ID', 'UPI ID நகலெடுக்கவும்'),
+                          padding: const EdgeInsets.all(4),
+                          constraints: const BoxConstraints(),
+                          onPressed: () {
+                            Clipboard.setData(const ClipboardData(text: 'KADAIKULANARPANIMANDRAM@iob'));
+                            showStatusDialog(
+                              context,
+                              title: _t('Success', 'வெற்றி'),
+                              message: _t('UPI ID copied to clipboard.', 'UPI ID நகலெடுக்கப்பட்டது.'),
+                              type: DialogType.success,
+                            );
+                          },
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  const Text(
+                    'Poondurai Kadaikula Makkal Narpani Mandram',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Color(0xFF475569)),
+                  ),
+                ],
               ),
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: 14),
             _buildFieldLabel(_t('UPI Transaction ID *', 'UPI பரிவர்த்தனை எண் *')),
             const SizedBox(height: 6),
             TextFormField(
@@ -995,26 +1101,73 @@ class _DonationFormState extends State<DonationForm> {
         ],
       );
     } else if (effectiveReceiverType == 'Manager' || effectiveReceiverType == 'Coordinator') {
-      final list = effectiveReceiverType == 'Manager' ? _managersList : _coordinatorsList;
-      final names = list.map((e) => e['Name']?.toString().trim() ?? '').where((n) => n.isNotEmpty).toSet().toList();
+      final names = effectiveReceiverType == 'Manager'
+          ? _managersList
+              .map((e) => (e['Name'] ?? e['name'] ?? '').toString().trim())
+              .where((n) => n.isNotEmpty)
+              .toSet()
+              .toList()
+          : _getVillageCoordinatorNames();
       detailField = Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           _buildFieldLabel('Select $effectiveReceiverType *'),
           const SizedBox(height: 6),
-          _isLoadingReceivers
-              ? const SizedBox(height: 45, child: Center(child: CircularProgressIndicator(strokeWidth: 2)))
-              : CustomDropdownSearch(
-                  label: '',
-                  hint: 'Choose $effectiveReceiverType',
-                  dropdownItems: names,
-                  value: names.contains(_receiverController.text) ? _receiverController.text : null,
-                  height: 45,
-                  validator: (v) => (v == null || v.isEmpty) ? 'Required' : null,
-                  onChanged: (v) {
-                    if (v != null) setState(() => _receiverController.text = v);
-                  },
-                ),
+          if (_isLoadingReceivers)
+            const SizedBox(height: 45, child: Center(child: CircularProgressIndicator(strokeWidth: 2)))
+          else if (effectiveReceiverType == 'Coordinator' && names.isEmpty)
+            FormField<String>(
+              validator: (_) => _t(
+                'No coordinator assigned for your village',
+                'உங்கள் கிராமத்திற்கு ஒருங்கிணைப்பாளர் நியமிக்கப்படவில்லை',
+              ),
+              builder: (state) => Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFFFF8E1),
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(
+                        color: state.hasError ? Colors.red.shade400 : const Color(0xFFFFE082),
+                      ),
+                    ),
+                    child: Row(
+                      children: [
+                        Icon(Icons.info_outline, size: 18, color: Colors.orange.shade800),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            _t(
+                              'No coordinator is assigned for your village. Please choose another receiver type.',
+                              'உங்கள் கிராமத்திற்கு ஒருங்கிணைப்பாளர் நியமிக்கப்படவில்லை. வேறு பெறுநர் வகையைத் தேர்ந்தெடுக்கவும்.',
+                            ),
+                            style: TextStyle(fontSize: 12, color: Colors.orange.shade900, fontWeight: FontWeight.w500),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  if (state.hasError) ...[
+                    const SizedBox(height: 6),
+                    Text(state.errorText!, style: TextStyle(fontSize: 12, color: Colors.red.shade700)),
+                  ],
+                ],
+              ),
+            )
+          else
+            CustomDropdownSearch(
+              label: '',
+              hint: 'Choose $effectiveReceiverType',
+              dropdownItems: names,
+              value: names.contains(_receiverController.text) ? _receiverController.text : null,
+              height: 45,
+              validator: (v) => (v == null || v.isEmpty) ? 'Required' : null,
+              onChanged: (v) {
+                if (v != null) setState(() => _receiverController.text = v);
+              },
+            ),
         ],
       );
     } else {

@@ -152,6 +152,7 @@ class _AssignCoordinatorViewState extends State<AssignCoordinatorView> {
           } else {
             _reassignVillagesList = villages;
           }
+          _syncAssignedVillagesCheckboxes(isAssign);
         });
       }
     } catch (e) {}
@@ -216,6 +217,7 @@ class _AssignCoordinatorViewState extends State<AssignCoordinatorView> {
           } else {
             _reassignMemberExistingVillages = list.map((v) => v as Map<String, dynamic>).toList();
           }
+          _syncAssignedVillagesCheckboxes(isAssign);
         });
       }
     } catch (e) {
@@ -226,6 +228,35 @@ class _AssignCoordinatorViewState extends State<AssignCoordinatorView> {
           _reassignMemberExistingVillages = [];
         }
       });
+    }
+  }
+
+  void _syncAssignedVillagesCheckboxes(bool isAssign) {
+    final existingList = isAssign ? _assignMemberExistingVillages : _reassignMemberExistingVillages;
+    final currentDistrict = (isAssign ? _assignDistrict : _reassignDistrict).trim().toLowerCase();
+    final currentPanchayat = (isAssign ? _assignPanchayat : _reassignPanchayat).trim().toLowerCase();
+    final villagesList = isAssign ? _assignVillagesList : _reassignVillagesList;
+    final selectedNames = isAssign ? _assignSelectedVillageNames : _reassignSelectedVillageNames;
+
+    final matchedNames = existingList
+        .where((v) {
+          final d = (v['district_name'] ?? '').toString().trim().toLowerCase();
+          final p = (v['panchayat_name'] ?? '').toString().trim().toLowerCase();
+          return d == currentDistrict && p == currentPanchayat;
+        })
+        .map((v) => (v['village_name'] ?? '').toString().trim())
+        .where((name) => name.isNotEmpty)
+        .toSet();
+
+    for (final v in villagesList) {
+      final vName = (v['name'] ?? '').toString().trim();
+      final isAlreadyAssigned = matchedNames.any((m) => m.toLowerCase() == vName.toLowerCase());
+      if (isAlreadyAssigned) {
+        v['selected'] = true;
+        if (!selectedNames.contains(vName)) {
+          selectedNames.add(vName);
+        }
+      }
     }
   }
 
@@ -1342,7 +1373,7 @@ class _AssignCoordinatorViewState extends State<AssignCoordinatorView> {
                 final isSelected = village['selected'] ?? false;
                 final isFull = village['is_full'] ?? false;
                 final totalAssigned = existingCount + selectedNames.length;
-                final canSelect = (totalAssigned < 4 || isSelected) && !isFull;
+                final canSelect = (totalAssigned < 4 || isSelected) && (!isFull || isSelected);
 
                 return Row(
                   children: [

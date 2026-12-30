@@ -68,6 +68,7 @@ class _PaymentsContentState extends State<PaymentsContent> with WidgetsBindingOb
   final ScrollController _horizontalScrollController = ScrollController();
   final TextEditingController _searchController = TextEditingController();
   String _activeGlobalSearch = '';
+  Timer? _searchDebounce;
 
   // Column Widths
   final double colSno = 50;
@@ -453,6 +454,7 @@ class _PaymentsContentState extends State<PaymentsContent> with WidgetsBindingOb
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _syncTimer?.cancel();
+    _searchDebounce?.cancel();
     _horizontalScrollController.dispose();
     _searchController.dispose();
     super.dispose();
@@ -474,11 +476,75 @@ class _PaymentsContentState extends State<PaymentsContent> with WidgetsBindingOb
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           _buildTopBar(isMobile),
+          const SizedBox(height: 12),
+          _buildMemberSearchBar(),
           if (_isFilterVisible) _buildFilterSection(isMobile),
           const SizedBox(height: 8),
           _buildTableSection(),
           _buildPagination(isMobile),
         ],
+      ),
+    );
+  }
+
+  Widget _buildMemberSearchBar() {
+    final isTa = Localizations.localeOf(context).languageCode == 'ta';
+    return Container(
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: Colors.grey.shade300),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.03),
+            blurRadius: 4,
+            offset: const Offset(0, 2),
+          ),
+        ],
+      ),
+      child: TextField(
+        controller: _searchController,
+        onChanged: (val) {
+          _activeGlobalSearch = '';
+          setState(() {});
+          _searchDebounce?.cancel();
+          _searchDebounce = Timer(const Duration(milliseconds: 350), () {
+            if (!mounted) return;
+            setState(() => _currentPage = 1);
+            _fetchMembers();
+          });
+        },
+        onSubmitted: (_) {
+          _activeGlobalSearch = '';
+          _searchDebounce?.cancel();
+          setState(() => _currentPage = 1);
+          _fetchMembers();
+        },
+        style: const TextStyle(fontSize: 14, color: Color(0xFF2D1B18)),
+        decoration: InputDecoration(
+          isDense: true,
+          hintText: isTa
+              ? 'குடும்ப எண், பெயர் அல்லது கைபேசி எண் மூலம் தேடுக...'
+              : 'Search by Family ID, Member Name, or Mobile Number...',
+          hintStyle: TextStyle(fontSize: 13, color: Colors.grey.shade500),
+          prefixIcon: const Icon(Icons.search, size: 20, color: Color(0xFF5D1712)),
+          prefixIconConstraints: const BoxConstraints(minWidth: 42, minHeight: 44),
+          suffixIcon: _searchController.text.isNotEmpty
+              ? IconButton(
+                  icon: const Icon(Icons.close, size: 18, color: Colors.grey),
+                  tooltip: isTa ? 'அழி' : 'Clear',
+                  onPressed: () {
+                    _searchController.clear();
+                    _activeGlobalSearch = '';
+                    _searchDebounce?.cancel();
+                    setState(() => _currentPage = 1);
+                    _fetchMembers();
+                  },
+                )
+              : null,
+          border: InputBorder.none,
+          contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+        ),
       ),
     );
   }

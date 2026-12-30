@@ -278,9 +278,58 @@ class _EventsContentState extends State<EventsContent> {
     }
   }
 
+  bool _isEventCompleted(dynamic event) {
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final raw = (event['To_date'] != null && event['To_date'].toString().isNotEmpty && event['To_date'] != 'N/A')
+        ? event['To_date']
+        : event['From_date'];
+    if (raw == null || raw.toString().isEmpty || raw == 'N/A') return false;
+    try {
+      final p = DateTime.parse(raw.toString());
+      final endDay = DateTime(p.year, p.month, p.day);
+      return endDay.isBefore(today);
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Widget _buildArchivedBadge() {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+      decoration: BoxDecoration(
+        color: const Color(0xFFF1F5F9),
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: const Color(0xFFCBD5E1)),
+      ),
+      child: const Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(Icons.lock_outline, size: 13, color: Color(0xFF475569)),
+          SizedBox(width: 4),
+          Text(
+            'Archived',
+            style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: Color(0xFF475569)),
+          ),
+        ],
+      ),
+    );
+  }
+
   void _showUpdateEventDialog(Map<String, dynamic> event) {
+    if (_isEventCompleted(event)) {
+      showStatusDialog(
+        context,
+        title: 'Action Restricted',
+        message: 'Completed events are retained as historical records and cannot be edited directly.',
+        type: DialogType.warning,
+      );
+      return;
+    }
     final initialName = event['EventName']?.toString() ?? '';
     final initialTax = event['TaxAmount']?.toString() ?? '0.00';
+    final bool hasPayments = event['has_payments'] == true ||
+        (int.tryParse(event['payment_count']?.toString() ?? '0') ?? 0) > 0;
     final nameController = TextEditingController(text: initialName);
     final taxController = TextEditingController(text: initialTax);
     
@@ -339,15 +388,42 @@ class _EventsContentState extends State<EventsContent> {
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
+                  if (hasPayments) ...[
+                    Container(
+                      width: double.infinity,
+                      margin: const EdgeInsets.only(bottom: 16),
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFFFF8E1),
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: const Color(0xFFFFE082)),
+                      ),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Icon(Icons.lock_outline, size: 18, color: Colors.orange.shade900),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              'Payments have been initiated for this event. Event Name and Tax Amount are locked to protect payment history.',
+                              style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: Colors.brown.shade800),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
                   Text(AppLocalizations.of(context)?.addEventNameUpper ?? 'EVENT NAME', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.black54, letterSpacing: 0.5)),
                   const SizedBox(height: 8),
                   TextField(
                     controller: nameController,
+                    readOnly: hasPayments,
                     onChanged: (value) => setDialogState(() {}),
                     decoration: InputDecoration(
                       hintText: 'Enter event name',
                       filled: true,
-                      fillColor: Colors.grey[50],
+                      fillColor: hasPayments ? Colors.grey[200] : Colors.grey[50],
+                      suffixIcon: hasPayments ? const Icon(Icons.lock_outline, size: 18, color: Colors.black45) : null,
                       contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
                       border: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide(color: Colors.grey[200]!)),
                       enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide(color: Colors.grey[200]!)),
@@ -369,8 +445,8 @@ class _EventsContentState extends State<EventsContent> {
                           _buildDatePicker(context, fromDate, (date) {
                             setDialogState(() {
                               fromDate = date;
-                              if (!toDate.isAfter(fromDate)) {
-                                toDate = fromDate.add(const Duration(days: 1));
+                              if (toDate.isBefore(fromDate)) {
+                                toDate = fromDate;
                               }
                             });
                           }, minDate: DateTime.now()),
@@ -382,7 +458,7 @@ class _EventsContentState extends State<EventsContent> {
                         children: [
                           Text(AppLocalizations.of(context)?.addEventTo ?? 'To', style: TextStyle(fontSize: 11, color: Colors.black45)),
                           const SizedBox(height: 4),
-                          _buildDatePicker(context, toDate, (date) => setDialogState(() => toDate = date), minDate: fromDate.add(const Duration(days: 1))),
+                          _buildDatePicker(context, toDate, (date) => setDialogState(() => toDate = date), minDate: fromDate),
                         ],
                       );
 
@@ -410,6 +486,7 @@ class _EventsContentState extends State<EventsContent> {
                   const SizedBox(height: 8),
                   TextField(
                     controller: taxController,
+                    readOnly: hasPayments,
                     onChanged: (value) => setDialogState(() {}),
                     maxLength: 9,
                     keyboardType: const TextInputType.numberWithOptions(decimal: true),
@@ -417,16 +494,19 @@ class _EventsContentState extends State<EventsContent> {
              FilteringTextInputFormatter.allow(RegExp(r'^\d*\.?\d*')),
            ],
            onTap: () {
-             taxController.selection = TextSelection(
-               baseOffset: 0,
-               extentOffset: taxController.text.length,
-             );
+             if (!hasPayments) {
+               taxController.selection = TextSelection(
+                 baseOffset: 0,
+                 extentOffset: taxController.text.length,
+               );
+             }
            },
                     decoration: InputDecoration(
                       counterText: '',
                       hintText: 'Enter tax amount',
                       filled: true,
-                      fillColor: Colors.grey[50],
+                      fillColor: hasPayments ? Colors.grey[200] : Colors.grey[50],
+                      suffixIcon: hasPayments ? const Icon(Icons.lock_outline, size: 18, color: Colors.black45) : null,
                       contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
                       border: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide(color: Colors.grey[200]!)),
                       enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide(color: Colors.grey[200]!)),
@@ -452,8 +532,8 @@ class _EventsContentState extends State<EventsContent> {
                           showStatusDialog(context, title: 'Error', message: 'Event name must end with an underscore and a valid year (e.g. Event_2026)', type: DialogType.error);
                           return;
                         }
-                        if (!toDate.isAfter(fromDate)) {
-                          showStatusDialog(context, title: 'Error', message: 'To date must be greater than From date', type: DialogType.error);
+                        if (DateTime(toDate.year, toDate.month, toDate.day).isBefore(DateTime(fromDate.year, fromDate.month, fromDate.day))) {
+                          showStatusDialog(context, title: 'Error', message: 'To date must be on or after From date', type: DialogType.error);
                           return;
                         }
                         if (taxController.text.isEmpty || double.tryParse(taxController.text) == null || double.parse(taxController.text) <= 0) {
@@ -481,6 +561,15 @@ class _EventsContentState extends State<EventsContent> {
                             Navigator.pop(context);
                             _fetchEvents();
                             showStatusDialog(context, title: 'Success', message: 'Event updated successfully', type: DialogType.success);
+                          } else {
+                            String errMsg = 'Failed to update event.';
+                            try {
+                              final errBody = jsonDecode(response.body);
+                              if (errBody is Map && errBody['detail'] != null) {
+                                errMsg = errBody['detail'].toString();
+                              }
+                            } catch (_) {}
+                            showStatusDialog(context, title: 'Update Restricted', message: errMsg, type: DialogType.warning);
                           }
                         } catch (e) {
                           showStatusDialog(context, title: 'Error', message: 'Failed to update event', type: DialogType.error);
@@ -913,11 +1002,11 @@ class _EventsContentState extends State<EventsContent> {
                                 _buildDatePicker(context, fromDate, (date) {
                                   setDialogState(() {
                                     fromDate = date;
-                                    if (toDate != null && !toDate!.isAfter(fromDate!)) {
-                                      toDate = fromDate!.add(const Duration(days: 1));
+                                    if (toDate != null && toDate!.isBefore(fromDate!)) {
+                                      toDate = fromDate;
                                     }
                                   });
-                                }, minDate: DateTime.now()),
+                                }, minDate: DateTime(DateTime.now().year, DateTime.now().month, DateTime.now().day).add(const Duration(days: 1))),
                               ],
                             );
                             
@@ -926,7 +1015,7 @@ class _EventsContentState extends State<EventsContent> {
                               children: [
                                 Text(AppLocalizations.of(context)?.addEventTo ?? 'To', style: TextStyle(fontSize: 11, color: Colors.black45)),
                                 const SizedBox(height: 4),
-                                _buildDatePicker(context, toDate, (date) => setDialogState(() => toDate = date), minDate: fromDate != null ? fromDate!.add(const Duration(days: 1)) : DateTime.now().add(const Duration(days: 1))),
+                                _buildDatePicker(context, toDate, (date) => setDialogState(() => toDate = date), minDate: fromDate ?? DateTime(DateTime.now().year, DateTime.now().month, DateTime.now().day).add(const Duration(days: 1))),
                               ],
                             );
 
@@ -1000,8 +1089,21 @@ class _EventsContentState extends State<EventsContent> {
                         showStatusDialog(context, title: 'Error', message: 'Please select event duration', type: DialogType.error);
                         return;
                       }
-                      if (!toDate!.isAfter(fromDate!)) {
-                        showStatusDialog(context, title: 'Error', message: 'To date must be greater than From date', type: DialogType.error);
+                      final now = DateTime.now();
+                      final today = DateTime(now.year, now.month, now.day);
+                      final fromDay = DateTime(fromDate!.year, fromDate!.month, fromDate!.day);
+                      if (!fromDay.isAfter(today)) {
+                        showStatusDialog(
+                          context,
+                          title: 'Invalid Date',
+                          message: 'From Date must be a future date. Events must be scheduled in advance (tomorrow or later).',
+                          type: DialogType.error,
+                        );
+                        return;
+                      }
+                      final toDay = DateTime(toDate!.year, toDate!.month, toDate!.day);
+                      if (toDay.isBefore(fromDay)) {
+                        showStatusDialog(context, title: 'Error', message: 'To date must be on or after From date', type: DialogType.error);
                         return;
                       }
                       if (taxController.text.isEmpty || double.tryParse(taxController.text) == null || double.parse(taxController.text) <= 0) {
@@ -1312,14 +1414,16 @@ class _EventsContentState extends State<EventsContent> {
                                             if (widget.role == 1)
                                               Expanded(
                                                 flex: 2,
-                                                child: _buildDataCell('', 120, child: Row(
-                                                  mainAxisAlignment: MainAxisAlignment.center,
-                                                  children: [
-                                                    _buildIconButton(Icons.edit_outlined, const Color(0xFF5D1712), () => _showUpdateEventDialog(event), tooltip: 'Edit'),
-                                                    const SizedBox(width: 8),
-                                                    _buildIconButton(Icons.delete_outline, Colors.red, () => _showDeleteConfirmationDialog(event), tooltip: 'Delete'),
-                                                  ],
-                                                )),
+                                                child: _buildDataCell('', 120, child: _isEventCompleted(event)
+                                                    ? Center(child: _buildArchivedBadge())
+                                                    : Row(
+                                                        mainAxisAlignment: MainAxisAlignment.center,
+                                                        children: [
+                                                          _buildIconButton(Icons.edit_outlined, const Color(0xFF5D1712), () => _showUpdateEventDialog(event), tooltip: 'Edit'),
+                                                          const SizedBox(width: 8),
+                                                          _buildIconButton(Icons.delete_outline, Colors.red, () => _showDeleteConfirmationDialog(event), tooltip: 'Delete'),
+                                                        ],
+                                                      )),
                                               ),
                                             // Banner Column
                                             Expanded(
@@ -1440,6 +1544,15 @@ class _EventsContentState extends State<EventsContent> {
   }
 
   void _showDeleteConfirmationDialog(dynamic event) {
+    if (_isEventCompleted(event)) {
+      showStatusDialog(
+        context,
+        title: 'Action Restricted',
+        message: 'Completed events are retained as historical records and cannot be deleted.',
+        type: DialogType.warning,
+      );
+      return;
+    }
     showDialog(
       context: context,
       builder: (context) => AlertDialog(
@@ -1493,9 +1606,27 @@ class _EventsContentState extends State<EventsContent> {
                     if (response.statusCode == 200) {
                       Navigator.pop(context);
                       _fetchEvents();
+                      showStatusDialog(
+                        context,
+                        title: 'Deleted',
+                        message: 'Event deleted successfully.',
+                        type: DialogType.success,
+                      );
                     } else {
                       Navigator.pop(context);
-                      showStatusDialog(context, title: 'Error', message: 'Failed to delete event', type: DialogType.error);
+                      String errMsg = 'Failed to delete event.';
+                      try {
+                        final errBody = jsonDecode(response.body);
+                        if (errBody is Map && errBody['detail'] != null) {
+                          errMsg = errBody['detail'].toString();
+                        }
+                      } catch (_) {}
+                      showStatusDialog(
+                        context,
+                        title: response.statusCode == 400 ? 'Deletion Restricted' : 'Error',
+                        message: errMsg,
+                        type: response.statusCode == 400 ? DialogType.warning : DialogType.error,
+                      );
                     }
                   } catch (e) {
                     Navigator.pop(context);
@@ -1933,14 +2064,16 @@ class _EventsContentState extends State<EventsContent> {
                       ),
                     ),
                     if (widget.role == 1)
-                      Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          _buildIconButton(Icons.edit_outlined, const Color(0xFF5D1712), () => _showUpdateEventDialog(event), tooltip: 'Edit'),
-                          const SizedBox(width: 8),
-                          _buildIconButton(Icons.delete_outline, Colors.red, () => _showDeleteConfirmationDialog(event), tooltip: 'Delete'),
-                        ],
-                      ),
+                      _isEventCompleted(event)
+                          ? _buildArchivedBadge()
+                          : Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                _buildIconButton(Icons.edit_outlined, const Color(0xFF5D1712), () => _showUpdateEventDialog(event), tooltip: 'Edit'),
+                                const SizedBox(width: 8),
+                                _buildIconButton(Icons.delete_outline, Colors.red, () => _showDeleteConfirmationDialog(event), tooltip: 'Delete'),
+                              ],
+                            ),
                   ],
                 ),
                 const Divider(height: 20, color: Color(0xFFE2E8F0)),

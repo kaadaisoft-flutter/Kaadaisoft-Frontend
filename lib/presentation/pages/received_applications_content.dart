@@ -135,6 +135,27 @@ class _ReceivedApplicationsContentState extends State<ReceivedApplicationsConten
                   ],
                 ),
               ),
+              Container(
+                margin: const EdgeInsets.only(bottom: 16),
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFECFDF5),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: const Color(0xFFA7F3D0)),
+                ),
+                child: const Row(
+                  children: [
+                    Icon(Icons.person_add_alt_1, size: 18, color: Color(0xFF047857)),
+                    SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        'New Member Registration Requests • First-time member applications awaiting approval',
+                        style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: Color(0xFF065F46)),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
 
               // Main Table Card
               Container(
@@ -168,7 +189,7 @@ class _ReceivedApplicationsContentState extends State<ReceivedApplicationsConten
                           controller: _scrollController,
                           scrollDirection: Axis.horizontal,
                           child: SizedBox(
-                            width: 1140,
+                            width: 1295,
                             child: Padding(
                               padding: const EdgeInsets.only(bottom: 10),
                               child: Column(
@@ -180,6 +201,7 @@ class _ReceivedApplicationsContentState extends State<ReceivedApplicationsConten
                                     child: Row(
                                       children: [
                                         _buildHeaderCell(AppLocalizations.of(context)?.sNo.toUpperCase() ?? 'S.NO', 60, alignment: Alignment.center),
+                                        _buildHeaderCell('REQUEST TYPE', 155),
                                         _buildHeaderCell(AppLocalizations.of(context)?.memberNameHeader ?? 'MEMBER NAME', 170),
                                         _buildHeaderCell(AppLocalizations.of(context)?.actionHeader.toUpperCase() ?? 'ACTIONS', 170),
                                         _buildHeaderCell(AppLocalizations.of(context)?.mobileNumber.toUpperCase() ?? 'MOBILE NUMBER', 140),
@@ -743,6 +765,28 @@ class _ReceivedApplicationsContentState extends State<ReceivedApplicationsConten
         child: Row(
           children: [
             _buildDataCell(60, text: sno.toString(), alignment: Alignment.center),
+            _buildDataCell(
+              155,
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFECFDF5),
+                  borderRadius: BorderRadius.circular(20),
+                  border: Border.all(color: const Color(0xFFA7F3D0)),
+                ),
+                child: const Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.person_add_alt_1, size: 13, color: Color(0xFF047857)),
+                    SizedBox(width: 4),
+                    Text(
+                      'New Registration',
+                      style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Color(0xFF047857)),
+                    ),
+                  ],
+                ),
+              ),
+            ),
             _buildDataCell(
               170,
               text: app['Name']?.toString() ?? '',

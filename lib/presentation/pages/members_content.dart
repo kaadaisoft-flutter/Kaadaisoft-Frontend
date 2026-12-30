@@ -70,6 +70,7 @@ class _MembersContentState extends State<MembersContent> {
   List<dynamic> _members = [];
 
   bool _isLoading = true;
+  String _loadingMessage = 'Fetching members...';
 
   String _errorMessage = '';
 
@@ -96,6 +97,7 @@ class _MembersContentState extends State<MembersContent> {
   int _totalPages = 1;
 
   int _totalMembersCount = 0;
+  int _overallTotalMembersCount = 0;
 
   final int _itemsPerPage = 10;
 
@@ -108,6 +110,8 @@ class _MembersContentState extends State<MembersContent> {
   bool _showFilters = false;
   bool _showMobileOptions = false;
   final Set<String> _verifyingMemberIds = {};
+  Map<String, dynamic>? _coordinatorScope;
+  bool _isCoordinatorScopeExpanded = true;
 
   final TextEditingController _searchController = TextEditingController();
   String _activeGlobalSearch = '';
@@ -611,6 +615,9 @@ class _MembersContentState extends State<MembersContent> {
         setState(() {
 
           _members = data['data'];
+          if (data['coordinator_scope'] is Map) {
+            _coordinatorScope = Map<String, dynamic>.from(data['coordinator_scope']);
+          }
 
           _isLoading = false;
 
@@ -629,6 +636,7 @@ class _MembersContentState extends State<MembersContent> {
             _totalMembersCount = _members.length;
 
           }
+          _overallTotalMembersCount = (data['overall_total_members'] as num?)?.toInt() ?? _totalMembersCount;
 
         });
 
@@ -690,7 +698,7 @@ class _MembersContentState extends State<MembersContent> {
 
     if (_isLoading) {
 
-      return const LoadingSpinner(message: 'Fetching members...');
+      return LoadingSpinner(message: _loadingMessage);
 
     }
 
@@ -766,7 +774,7 @@ class _MembersContentState extends State<MembersContent> {
 
                             child: Text(
 
-                              _isLoading ? '' : _totalMembersCount.toString(),
+                              _isLoading ? '' : _overallTotalMembersCount.toString(),
 
                               style: const TextStyle(
 
@@ -824,6 +832,11 @@ class _MembersContentState extends State<MembersContent> {
             },
 
           ),
+
+          if (widget.role == 2) ...[
+            const SizedBox(height: 14),
+            _buildCoordinatorScopeCard(isTa),
+          ],
 
           if (_showBulkUpload) ...[
 
@@ -1921,14 +1934,51 @@ class _MembersContentState extends State<MembersContent> {
                   children: [
                     Text(
                       isTa
-                          ? '"$name" அவர்களின் கணக்கை முடக்க விரும்புகிறீர்களா?\n\nமுடக்கப்பட்ட உறுப்பினர் உள்நுழைய முடியாது; தொடர்பு விவரங்கள் அவருக்குக் காண்பிக்கப்படும்.'
-                          : 'Are you sure you want to disable the member account for "$name"?\n\nWhen this user attempts to log in, login will be blocked and Contact Details will be shown.',
-                      style: const TextStyle(fontSize: 13.5, color: Colors.black87, height: 1.4),
+                          ? '"$name" அவர்களின் கணக்கை முடக்க விரும்புகிறீர்களா?'
+                          : 'Are you sure you want to disable the member account for "$name"?',
+                      style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: Colors.black87, height: 1.4),
+                    ),
+                    const SizedBox(height: 10),
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFFFF8E1),
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: const Color(0xFFFFE082)),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              Icon(Icons.info_outline, size: 16, color: Colors.orange.shade900),
+                              const SizedBox(width: 6),
+                              Text(
+                                isTa ? 'வழிமுறைகள் & கட்டாயத் தகவல்கள்' : 'Instructions & Required Details',
+                                style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.bold, color: Colors.orange.shade900),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 6),
+                          Text(
+                            isTa
+                                ? '• * குறியிடப்பட்ட புலங்கள் கட்டாயமானவை.\n• கீழே உள்ள காரணங்களில் ஒன்றைத் தேர்ந்தெடுக்கவும் அல்லது குறைந்தது 5 எழுத்துகளில் தனிப்பயன் காரணத்தை உள்ளிடவும்.\n• கணக்கு முடக்கப்பட்டால் உறுப்பினர் உள்நுழைவு மற்றும் அடையாள அட்டை அணுகல் தடுக்கப்படும்; நீங்கள் உள்ளிடும் காரணம் மற்றும் தொடர்பு விவரங்கள் உறுப்பினருக்குக் காண்பிக்கப்படும்.'
+                                : '• Fields marked with * are mandatory before disabling.\n• Select a preset reason below or enter a clear custom reason (minimum 5 characters).\n• Disabling blocks member login and ID card access, and shows your entered reason with contact details to the member.',
+                            style: TextStyle(fontSize: 12, color: Colors.brown.shade800, height: 1.45),
+                          ),
+                        ],
+                      ),
                     ),
                     const SizedBox(height: 14),
-                    Text(
-                      isTa ? 'காரணத்தைத் தேர்ந்தெடுக்கவும்:' : 'Select a reason:',
-                      style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: Colors.black87),
+                    Text.rich(
+                      TextSpan(
+                        text: isTa ? 'காரணத்தைத் தேர்ந்தெடுக்கவும் ' : 'Select a reason ',
+                        style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: Colors.black87),
+                        children: const [
+                          TextSpan(text: '*', style: TextStyle(color: Colors.red)),
+                        ],
+                      ),
                     ),
                     const SizedBox(height: 8),
                     Wrap(
@@ -1962,6 +2012,7 @@ class _MembersContentState extends State<MembersContent> {
                     TextField(
                       controller: reasonController,
                       maxLines: 3,
+                      maxLength: 250,
                       decoration: InputDecoration(
                         label: Text.rich(
                           TextSpan(
@@ -1971,13 +2022,19 @@ class _MembersContentState extends State<MembersContent> {
                             ],
                           ),
                         ),
-                        hintText: isTa ? 'காரணத்தை உள்ளிடவும்...' : 'Enter reason for disabling member...',
+                        hintText: isTa
+                            ? 'உறுப்பினரை முடக்குவதற்கான தெளிவான காரணத்தை உள்ளிடவும்...'
+                            : 'Enter a clear reason for disabling this member...',
+                        helperText: isTa
+                            ? 'குறைந்தது 5 எழுத்துகள் அவசியம். இது உறுப்பினருக்குக் காண்பிக்கப்படும்.'
+                            : 'Minimum 5 characters. This reason will be shown to the member.',
+                        helperMaxLines: 2,
                         alignLabelWithHint: true,
                         border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
                         errorText: errorMessage,
                       ),
                       onChanged: (val) {
-                        if (errorMessage != null && val.trim().isNotEmpty) {
+                        if (errorMessage != null && val.trim().length >= 5) {
                           setDialogState(() => errorMessage = null);
                         }
                       },
@@ -1996,7 +2053,15 @@ class _MembersContentState extends State<MembersContent> {
                   final reasonText = reasonController.text.trim();
                   if (reasonText.isEmpty) {
                     setDialogState(() {
-                      errorMessage = isTa ? 'காரணம் அவசியம்' : 'Reason is required';
+                      errorMessage = isTa ? 'முடக்குவதற்கான காரணம் அவசியம்' : 'Reason for disabling is required';
+                    });
+                    return;
+                  }
+                  if (reasonText.length < 5) {
+                    setDialogState(() {
+                      errorMessage = isTa
+                          ? 'குறைந்தது 5 எழுத்துகளில் காரணத்தை உள்ளிடவும்'
+                          : 'Please enter at least 5 characters explaining the reason';
                     });
                     return;
                   }
@@ -2064,7 +2129,12 @@ class _MembersContentState extends State<MembersContent> {
     }
 
     if (confirm) {
-      setState(() => _isLoading = true);
+      setState(() {
+        _loadingMessage = newDisabledState
+            ? (isTa ? 'உறுப்பினரை முடக்குகிறது...' : 'Disabling member...')
+            : (isTa ? 'உறுப்பினரை இயக்குகிறது...' : 'Enabling member...');
+        _isLoading = true;
+      });
       try {
         final Map<String, dynamic> bodyData = {
           'member_id': memberId,
@@ -2092,6 +2162,7 @@ class _MembersContentState extends State<MembersContent> {
           }
 
           if (mounted) {
+            setState(() => _loadingMessage = 'Fetching members...');
             showStatusDialog(
               context,
               title: isTa ? 'வெற்றி' : 'Success',
@@ -2110,7 +2181,10 @@ class _MembersContentState extends State<MembersContent> {
               message: resBody['detail']?.toString() ?? 'Failed to update member status.',
               type: DialogType.error,
             );
-            setState(() => _isLoading = false);
+            setState(() {
+              _isLoading = false;
+              _loadingMessage = 'Fetching members...';
+            });
           }
         }
       } catch (e) {
@@ -2129,7 +2203,10 @@ class _MembersContentState extends State<MembersContent> {
 
           );
 
-          setState(() => _isLoading = false);
+          setState(() {
+            _isLoading = false;
+            _loadingMessage = 'Fetching members...';
+          });
 
         }
 
@@ -3235,24 +3312,25 @@ class _MembersContentState extends State<MembersContent> {
                               ],
                             ),
                           ),
-                        PopupMenuItem<String>(
-                          value: 'id_card',
-                          height: 38,
-                          child: Row(
-                            children: [
-                              Icon(
-                                Icons.badge_outlined,
-                                size: 16,
-                                color: hasPhoto ? const Color(0xFFC49A3C) : Colors.blueGrey,
-                              ),
-                              const SizedBox(width: 10),
-                              Text(
-                                isTa ? 'அடையாள அட்டை பதிவிறக்கு' : 'Download ID Card',
-                                style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w500),
-                              ),
-                            ],
+                        if (!isRejected)
+                          PopupMenuItem<String>(
+                            value: 'id_card',
+                            height: 38,
+                            child: Row(
+                              children: [
+                                Icon(
+                                  Icons.badge_outlined,
+                                  size: 16,
+                                  color: hasPhoto ? const Color(0xFFC49A3C) : Colors.blueGrey,
+                                ),
+                                const SizedBox(width: 10),
+                                Text(
+                                  isTa ? 'அடையாள அட்டை பதிவிறக்கு' : 'Download ID Card',
+                                  style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w500),
+                                ),
+                              ],
+                            ),
                           ),
-                        ),
                         PopupMenuItem<String>(
                           value: 'invite',
                           height: 38,
@@ -4799,12 +4877,23 @@ class _MembersContentState extends State<MembersContent> {
   }
 
   Future<void> _downloadBulkIdCards() async {
+    final isTa = Localizations.localeOf(context).languageCode == 'ta';
+    if (_selectedPrivilegeType == 'Rejected Member') {
+      showStatusDialog(
+        context,
+        title: isTa ? 'அனுமதி இல்லை' : 'Not Available',
+        message: isTa
+            ? 'நிராகரிக்கப்பட்ட உறுப்பினர்களுக்கு அடையாள அட்டை உருவாக்கப்படாது. ஒப்புதல் பெற்ற உறுப்பினர்களுக்கு மட்டுமே அடையாள அட்டை கிடைக்கும்.'
+            : 'ID cards are not generated for rejected members. Only approved members can have ID cards generated.',
+        type: DialogType.info,
+      );
+      return;
+    }
     if (_members.isEmpty) {
       showStatusDialog(context, title: 'Note', message: 'No members found to print ID cards.', type: DialogType.info);
       return;
     }
 
-    final isTa = Localizations.localeOf(context).languageCode == 'ta';
     final int count = _totalMembersCount > 0 ? _totalMembersCount : _members.length;
     int batchSize = 50;
     String sortBy = 'newest';
@@ -5226,26 +5315,71 @@ class _MembersContentState extends State<MembersContent> {
 
         var excel = excel_pkg.Excel.createExcel();
         String defaultSheet = excel.getDefaultSheet() ?? 'Sheet1';
-        var sheet = excel[defaultSheet];
+        if (defaultSheet != 'Members_Data') {
+          excel.rename(defaultSheet, 'Members_Data');
+        }
+        var sheet = excel['Members_Data'];
+
+        final headerStyle = excel_pkg.CellStyle(
+          bold: true,
+          fontColorHex: excel_pkg.ExcelColor.fromHexString('#FFFFFF'),
+          backgroundColorHex: excel_pkg.ExcelColor.fromHexString('#5D1712'),
+          fontSize: 11,
+          horizontalAlign: excel_pkg.HorizontalAlign.Center,
+          verticalAlign: excel_pkg.VerticalAlign.Center,
+        );
+
+        String cleanVal(dynamic val) {
+          if (val == null) return '-';
+          final s = val.toString().trim();
+          if (s.isEmpty || s.toLowerCase() == 'null') return '-';
+          return s;
+        }
 
         // Headers
-        List<excel_pkg.CellValue> headers = [
-          excel_pkg.TextCellValue('S.NO'),
-          excel_pkg.TextCellValue('FAMILY ID'),
-          excel_pkg.TextCellValue('PRIVILEGE ID'),
-          excel_pkg.TextCellValue('NAME'),
-          excel_pkg.TextCellValue('ROLE'),
-          excel_pkg.TextCellValue('MOBILE'),
-          excel_pkg.TextCellValue('DISTRICT'),
-          excel_pkg.TextCellValue('TALUK'),
-          excel_pkg.TextCellValue('PANCHAYAT'),
-          excel_pkg.TextCellValue('VILLAGE'),
-          excel_pkg.TextCellValue('BLOOD GROUP'),
-          excel_pkg.TextCellValue('GENDER'),
-          excel_pkg.TextCellValue('OCCUPATION'),
+        final List<String> headerLabels = [
+          'S.NO',
+          'FAMILY ID',
+          'PRIVILEGE ID',
+          'NAME',
+          'ROLE',
+          'STATUS',
+          'APPROVAL STATUS',
+          'MOBILE',
+          'WHATSAPP NUMBER',
+          'EMAIL',
+          'GENDER',
+          'DATE OF BIRTH',
+          'BLOOD GROUP',
+          'MARITAL STATUS',
+          'EDUCATION',
+          'OCCUPATION / PROFESSION',
+          'STATE',
+          'DISTRICT',
+          'TALUK',
+          'PANCHAYAT',
+          'VILLAGE',
+          'DOOR NO',
+          'STREET',
+          'PINCODE',
+          'VERIFIED DATA',
+          'FINALLY VERIFIED BY',
+          'LAST LOGIN',
         ];
 
-        sheet.appendRow(headers);
+        sheet.appendRow(headerLabels.map((h) => excel_pkg.TextCellValue(h)).toList());
+        for (int col = 0; col < headerLabels.length; col++) {
+          final cell = sheet.cell(excel_pkg.CellIndex.indexByColumnRow(columnIndex: col, rowIndex: 0));
+          cell.cellStyle = headerStyle;
+          sheet.setColumnWidth(col, 18.0);
+        }
+        sheet.setColumnWidth(0, 8.0);
+        sheet.setColumnWidth(3, 24.0);
+        sheet.setColumnWidth(9, 26.0);
+        sheet.setColumnWidth(15, 24.0);
+        sheet.setColumnWidth(22, 26.0);
+        sheet.setColumnWidth(25, 22.0);
+        sheet.setColumnWidth(26, 22.0);
 
         // Data Rows
         for (int i = 0; i < allMembers.length; i++) {
@@ -5253,15 +5387,23 @@ class _MembersContentState extends State<MembersContent> {
           final bool isPrivilege = member['is_privilege'] == true ||
               member['is_privilege'] == 1 ||
               member['is_privilege']?.toString().toLowerCase() == 'true';
+          final bool isDisabled = member['is_disabled'] == true ||
+              member['is_disabled'] == 1 ||
+              member['is_disabled']?.toString().toLowerCase() == 'true';
+          final String approvedRaw = cleanVal(member['Approvedstatus'] ?? member['approvedstatus']);
+          final String approvedLower = approvedRaw.toLowerCase();
+          final bool isStatusActive = !isDisabled && (approvedLower == 'verified' || approvedLower == 'approved' || approvedRaw == '-');
+
           final String? privilegeId = member['privilege_id']?.toString();
-          final bool hasPrivId = privilegeId != null &&
+          final bool hasPrivId = isStatusActive &&
+              privilegeId != null &&
               privilegeId.trim().isNotEmpty &&
               privilegeId.trim().toLowerCase() != 'null';
           final bool isManager = member['Role']?.toString() == '1' || member['Role']?.toString() == '4';
           final bool isCoordinator = member['Role']?.toString() == '2';
 
           String roleText = 'MEMBER';
-          if (isPrivilege || hasPrivId) {
+          if ((isPrivilege || hasPrivId) && isStatusActive) {
             roleText = isManager
                 ? 'MANAGER (PRIVILEGE)'
                 : (isCoordinator ? 'COORDINATOR (PRIVILEGE)' : 'PRIVILEGE');
@@ -5271,22 +5413,58 @@ class _MembersContentState extends State<MembersContent> {
             roleText = 'COORDINATOR';
           }
 
+          String accountStatus = 'Active';
+          if (isDisabled) {
+            accountStatus = 'Disabled';
+          } else if (approvedLower == 'rejected') {
+            accountStatus = 'Rejected';
+          } else if (approvedLower == 'pending') {
+            accountStatus = 'Pending';
+          }
+
+          String dobText = cleanVal(member['Dob']);
+          if (dobText != '-' && dobText.contains('T')) {
+            dobText = dobText.split('T').first;
+          }
+
+          final bool isDataVerified = member['data_verified'] == true ||
+              member['data_verified'] == 1 ||
+              member['data_verified']?.toString().toLowerCase() == 'true';
+          final String verifiedBy = isDataVerified ? cleanVal(member['data_verified_by']) : '-';
+          final String lastLogin = cleanVal(member['last_login']) == '-' ? 'Never' : cleanVal(member['last_login']);
+
           sheet.appendRow([
             excel_pkg.TextCellValue((i + 1).toString()),
-            excel_pkg.TextCellValue(member['Familymembershipid'] ?? 'N/A'),
+            excel_pkg.TextCellValue(cleanVal(member['Familymembershipid'])),
             excel_pkg.TextCellValue(hasPrivId ? privilegeId!.trim() : '-'),
-            excel_pkg.TextCellValue(member['Name'] ?? '-'),
+            excel_pkg.TextCellValue(cleanVal(member['Name'])),
             excel_pkg.TextCellValue(roleText),
-            excel_pkg.TextCellValue(member['Phonenumber']?.toString() ?? '-'),
-            excel_pkg.TextCellValue(member['District'] ?? '-'),
-            excel_pkg.TextCellValue(member['Taluk'] ?? '-'),
-            excel_pkg.TextCellValue(member['Panchayat'] ?? '-'),
-            excel_pkg.TextCellValue(member['Village'] ?? '-'),
-            excel_pkg.TextCellValue(member['Bloodgroup'] ?? '-'),
-            excel_pkg.TextCellValue(member['Gender'] ?? '-'),
-            excel_pkg.TextCellValue(member['Profession'] ?? '-'),
+            excel_pkg.TextCellValue(accountStatus),
+            excel_pkg.TextCellValue(approvedRaw == '-' ? 'Verified' : approvedRaw),
+            excel_pkg.TextCellValue(cleanVal(member['Phonenumber'])),
+            excel_pkg.TextCellValue(cleanVal(member['Whatsappnumber'])),
+            excel_pkg.TextCellValue(cleanVal(member['Email'])),
+            excel_pkg.TextCellValue(cleanVal(member['Gender'])),
+            excel_pkg.TextCellValue(dobText),
+            excel_pkg.TextCellValue(cleanVal(member['Bloodgroup'])),
+            excel_pkg.TextCellValue(cleanVal(member['Married'])),
+            excel_pkg.TextCellValue(cleanVal(member['Education'])),
+            excel_pkg.TextCellValue(cleanVal(member['Profession'])),
+            excel_pkg.TextCellValue(cleanVal(member['State'])),
+            excel_pkg.TextCellValue(cleanVal(member['District'])),
+            excel_pkg.TextCellValue(cleanVal(member['Taluk'])),
+            excel_pkg.TextCellValue(cleanVal(member['Panchayat'])),
+            excel_pkg.TextCellValue(cleanVal(member['Village'])),
+            excel_pkg.TextCellValue(cleanVal(member['Doornumber'])),
+            excel_pkg.TextCellValue(cleanVal(member['Street'])),
+            excel_pkg.TextCellValue(cleanVal(member['Pincode'])),
+            excel_pkg.TextCellValue(isDataVerified ? 'Yes' : 'No'),
+            excel_pkg.TextCellValue(verifiedBy),
+            excel_pkg.TextCellValue(lastLogin),
           ]);
         }
+
+        excel.setDefaultSheet('Members_Data');
 
         final bytes = excel.encode();
         if (bytes != null) {
@@ -5323,165 +5501,180 @@ class _MembersContentState extends State<MembersContent> {
 
 
   void _downloadSampleFormat() {
-
-
-
-
-
     var excel = excel_pkg.Excel.createExcel();
-
-    // In excel 4.0+, createExcel() creates a default sheet usually named 'Sheet1'
-
     String defaultSheet = excel.getDefaultSheet() ?? 'Sheet1';
+    if (defaultSheet != 'Members_Data') {
+      excel.rename(defaultSheet, 'Members_Data');
+    }
+    var sheet = excel['Members_Data'];
 
-    var sheet = excel[defaultSheet];
+    final headerStyle = excel_pkg.CellStyle(
+      bold: true,
+      fontColorHex: excel_pkg.ExcelColor.fromHexString('#FFFFFF'),
+      backgroundColorHex: excel_pkg.ExcelColor.fromHexString('#5D1712'),
+      fontSize: 11,
+      horizontalAlign: excel_pkg.HorizontalAlign.Center,
+      verticalAlign: excel_pkg.VerticalAlign.Center,
+    );
 
-    
-
-    // Headers (Removing Aadhar number as requested)
-
-    List<excel_pkg.CellValue> headers = [
-
-      excel_pkg.TextCellValue('Name'),
-
-      excel_pkg.TextCellValue('Phonenumber'),
-
-      excel_pkg.TextCellValue('Gender'),
-
-      excel_pkg.TextCellValue('Bloodgroup'),
-
-      excel_pkg.TextCellValue('Profession'),
-
-      excel_pkg.TextCellValue('State'),
-
-      excel_pkg.TextCellValue('District'),
-
-      excel_pkg.TextCellValue('Taluk'),
-
-      excel_pkg.TextCellValue('Panchayat'),
-
-      excel_pkg.TextCellValue('Village'),
-
-      excel_pkg.TextCellValue('Street'),
-
-      excel_pkg.TextCellValue('Doornumber'),
-
-      excel_pkg.TextCellValue('Pincode'),
-
-      excel_pkg.TextCellValue('Approvedstatus'),
-
+    final List<String> headerNames = [
+      'Name *',
+      'Mobile Number *',
+      'Gender *',
+      'Blood Group *',
+      'Date of Birth',
+      'Marital Status',
+      'Email',
+      'WhatsApp Number',
+      'Education',
+      'Profession *',
+      'State *',
+      'District *',
+      'Taluk *',
+      'Panchayat *',
+      'Village *',
+      'Door No',
+      'Street *',
+      'Pincode *',
+      'Approved Status',
     ];
 
-    sheet.appendRow(headers);
+    sheet.appendRow(headerNames.map((h) => excel_pkg.TextCellValue(h)).toList());
+    for (int col = 0; col < headerNames.length; col++) {
+      final cell = sheet.cell(excel_pkg.CellIndex.indexByColumnRow(columnIndex: col, rowIndex: 0));
+      cell.cellStyle = headerStyle;
+      sheet.setColumnWidth(col, 20.0);
+    }
+    sheet.setColumnWidth(0, 24.0);
+    sheet.setColumnWidth(6, 26.0);
+    sheet.setColumnWidth(9, 24.0);
+    sheet.setColumnWidth(16, 26.0);
 
-    
-
-    // Sample Data Rows
-
+    // Sample Data Rows (with valid 10-digit mobile numbers, 6-digit pincodes, and formats)
     sheet.appendRow([
-
-      excel_pkg.TextCellValue('John Doe'),
-
+      excel_pkg.TextCellValue('Arjun Kumar'),
       excel_pkg.TextCellValue('9876543210'),
-
       excel_pkg.TextCellValue('Male'),
-
       excel_pkg.TextCellValue('O+'),
-
+      excel_pkg.TextCellValue('1992-05-14'),
+      excel_pkg.TextCellValue('Married'),
+      excel_pkg.TextCellValue('arjun.kumar@example.com'),
+      excel_pkg.TextCellValue('9876543210'),
+      excel_pkg.TextCellValue('B.E'),
       excel_pkg.TextCellValue('Farmer'),
-
       excel_pkg.TextCellValue('Tamil Nadu'),
-
-      excel_pkg.TextCellValue('Erode'),
-
-      excel_pkg.TextCellValue('Erode'),
-
-      excel_pkg.TextCellValue('Example Panchayat'),
-
-      excel_pkg.TextCellValue('Example Village'),
-
-      excel_pkg.TextCellValue('Main Street'),
-
-      excel_pkg.TextCellValue('123/A'),
-
-      excel_pkg.TextCellValue('638001'),
-
+      excel_pkg.TextCellValue('Namakkal'),
+      excel_pkg.TextCellValue('Paramathy'),
+      excel_pkg.TextCellValue('Koodacheri'),
+      excel_pkg.TextCellValue('Melapatti'),
+      excel_pkg.TextCellValue('24/A'),
+      excel_pkg.TextCellValue('24, MK Street'),
+      excel_pkg.TextCellValue('637208'),
       excel_pkg.TextCellValue('Verified'),
-
     ]);
-
-    
 
     sheet.appendRow([
-
-      excel_pkg.TextCellValue('Jane Smith'),
-
+      excel_pkg.TextCellValue('Priya Devi'),
       excel_pkg.TextCellValue('9123456789'),
-
       excel_pkg.TextCellValue('Female'),
-
       excel_pkg.TextCellValue('A+'),
-
-      excel_pkg.TextCellValue('Teacher'),
-
+      excel_pkg.TextCellValue('1995-11-20'),
+      excel_pkg.TextCellValue('Single'),
+      excel_pkg.TextCellValue('priya.devi@example.com'),
+      excel_pkg.TextCellValue('9123456789'),
+      excel_pkg.TextCellValue('B.Ed'),
+      excel_pkg.TextCellValue('Teacher / Lecturer'),
       excel_pkg.TextCellValue('Tamil Nadu'),
-
-      excel_pkg.TextCellValue('Coimbatore'),
-
-      excel_pkg.TextCellValue('Coimbatore North'),
-
-      excel_pkg.TextCellValue('Example Panchayat'),
-
-      excel_pkg.TextCellValue('Example Village'),
-
-      excel_pkg.TextCellValue('Second Street'),
-
-      excel_pkg.TextCellValue('45'),
-
-      excel_pkg.TextCellValue('641001'),
-
+      excel_pkg.TextCellValue('Erode'),
+      excel_pkg.TextCellValue('Perundurai'),
+      excel_pkg.TextCellValue('Poondurai Semur'),
+      excel_pkg.TextCellValue('Poondurai'),
+      excel_pkg.TextCellValue('12'),
+      excel_pkg.TextCellValue('12, Temple Road'),
+      excel_pkg.TextCellValue('638115'),
       excel_pkg.TextCellValue('Pending'),
-
     ]);
 
+    // Dedicated Instructions Sheet
+    var instrSheet = excel['Instructions'];
+    final titleStyle = excel_pkg.CellStyle(
+      bold: true,
+      fontColorHex: excel_pkg.ExcelColor.fromHexString('#5D1712'),
+      fontSize: 13,
+    );
+    final subHeaderStyle = excel_pkg.CellStyle(
+      bold: true,
+      fontColorHex: excel_pkg.ExcelColor.fromHexString('#FFFFFF'),
+      backgroundColorHex: excel_pkg.ExcelColor.fromHexString('#5D1712'),
+      fontSize: 11,
+    );
 
+    instrSheet.appendRow([excel_pkg.TextCellValue('POONDURAI KAADAI KULAM - BULK MEMBER UPLOAD INSTRUCTIONS')]);
+    instrSheet.cell(excel_pkg.CellIndex.indexByColumnRow(columnIndex: 0, rowIndex: 0)).cellStyle = titleStyle;
+    instrSheet.appendRow([excel_pkg.TextCellValue('1. Enter member records in the "Members_Data" sheet starting from Row 2.')]);
+    instrSheet.appendRow([excel_pkg.TextCellValue('2. Do NOT rename, reorder, or delete the Row 1 column headers in "Members_Data".')]);
+    instrSheet.appendRow([excel_pkg.TextCellValue('3. Replace or delete the two sample rows before uploading your actual member list.')]);
+    instrSheet.appendRow([excel_pkg.TextCellValue('4. Columns marked with * are mandatory. Empty rows are automatically skipped.')]);
+    instrSheet.appendRow([excel_pkg.TextCellValue('5. Mobile Number must be exactly 10 digits (without +91, spaces, or dashes). Duplicate mobile numbers are skipped.')]);
+    instrSheet.appendRow([excel_pkg.TextCellValue('6. Save the file as .xlsx or .xls and upload it in Community & Directory > Members > Upload Bulk Data.')]);
+    instrSheet.appendRow([excel_pkg.TextCellValue('')]);
 
-
-
-    
-
-    final bytes = excel.encode();
-
-
-
-    if (bytes != null) {
-
-      if (kIsWeb) {
-
-        final blob = html.Blob([bytes]);
-
-        final url = html.Url.createObjectUrlFromBlob(blob);
-
-        html.AnchorElement(href: url)
-
-          ..setAttribute("download", "sample_members_bulk_upload_format.xlsx")
-
-          ..click();
-
-        html.Url.revokeObjectUrl(url);
-
-      } else {
-
-        // For mobile/desktop we might need path_provider and permission_handler
-
-        // but since the user is on Web (judging by local time and screenshots), this works.
-
-        showStatusDialog(context, title: 'Note', message: 'Sample format download is supported in browser.', type: DialogType.info);
-
-      }
-
+    final int guideHeaderRow = 8;
+    instrSheet.appendRow([
+      excel_pkg.TextCellValue('Column Name'),
+      excel_pkg.TextCellValue('Requirement'),
+      excel_pkg.TextCellValue('Accepted Format / Values'),
+      excel_pkg.TextCellValue('Example'),
+    ]);
+    for (int c = 0; c < 4; c++) {
+      instrSheet.cell(excel_pkg.CellIndex.indexByColumnRow(columnIndex: c, rowIndex: guideHeaderRow)).cellStyle = subHeaderStyle;
     }
 
+    final List<List<String>> fieldGuide = [
+      ['Name *', 'Mandatory', 'Full name (letters & spaces, min 2 characters)', 'Arjun Kumar'],
+      ['Mobile Number *', 'Mandatory (Unique)', '10-digit numeric mobile number without +91 or spaces', '9876543210'],
+      ['Gender *', 'Mandatory', 'Male, Female, or Other', 'Male'],
+      ['Blood Group *', 'Mandatory', 'A+, A-, B+, B-, AB+, AB-, O+, O-', 'O+'],
+      ['Date of Birth', 'Optional', 'YYYY-MM-DD format', '1992-05-14'],
+      ['Marital Status', 'Optional', 'Single, Married, Widowed, Divorced', 'Married'],
+      ['Email', 'Optional', 'Valid email address', 'arjun.kumar@example.com'],
+      ['WhatsApp Number', 'Optional', '10-digit numeric mobile number', '9876543210'],
+      ['Education', 'Optional', 'Highest qualification (e.g., SSLC, HSC, B.E, B.Tech, MBA)', 'B.E'],
+      ['Profession *', 'Mandatory', 'Occupation / Business (e.g., Farmer, Teacher / Lecturer, Business / Self-Employed)', 'Farmer'],
+      ['State *', 'Mandatory', 'State name (defaults to Tamil Nadu if blank)', 'Tamil Nadu'],
+      ['District *', 'Mandatory', 'District name (used to generate Member ID prefix)', 'Namakkal'],
+      ['Taluk *', 'Mandatory', 'Taluk name', 'Paramathy'],
+      ['Panchayat *', 'Mandatory', 'Panchayat name', 'Koodacheri'],
+      ['Village *', 'Mandatory', 'Village name (must match Coordinator assigned village)', 'Melapatti'],
+      ['Door No', 'Optional', 'House / Door number', '24/A'],
+      ['Street *', 'Mandatory', 'Door No & Street name (min 4 characters)', '24, MK Street'],
+      ['Pincode *', 'Mandatory', 'Exact 6-digit numeric PIN code', '637208'],
+      ['Approved Status', 'Optional', 'Verified (auto-generates Member ID) or Pending', 'Verified'],
+    ];
+
+    for (final row in fieldGuide) {
+      instrSheet.appendRow(row.map((v) => excel_pkg.TextCellValue(v)).toList());
+    }
+    instrSheet.setColumnWidth(0, 22.0);
+    instrSheet.setColumnWidth(1, 20.0);
+    instrSheet.setColumnWidth(2, 56.0);
+    instrSheet.setColumnWidth(3, 28.0);
+
+    excel.setDefaultSheet('Members_Data');
+
+    final bytes = excel.encode();
+    if (bytes != null) {
+      if (kIsWeb) {
+        final blob = html.Blob([bytes]);
+        final url = html.Url.createObjectUrlFromBlob(blob);
+        html.AnchorElement(href: url)
+          ..setAttribute("download", "sample_members_bulk_upload_format.xlsx")
+          ..click();
+        html.Url.revokeObjectUrl(url);
+      } else {
+        showStatusDialog(context, title: 'Note', message: 'Sample format download is supported in browser.', type: DialogType.info);
+      }
+    }
   }
 
 
@@ -6300,6 +6493,310 @@ class _MembersContentState extends State<MembersContent> {
     });
 
     _fetchMembers();
+  }
+
+  Widget _buildCoordinatorScopeCard(bool isTa) {
+    final scope = _coordinatorScope;
+    final coordinatorId = (scope?['coordinator_id'] ?? '').toString().trim();
+    final rawLocations = scope?['assigned_locations'];
+    final List<Map<String, dynamic>> locations = rawLocations is List
+        ? rawLocations.whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList()
+        : [];
+
+    final List<String> scopeItems = isTa
+        ? [
+            'ஒதுக்கப்பட்ட கிராமங்களில் மட்டும் உறுப்பினர்களை சேர்க்கவும் & நிர்வகிக்கவும்',
+            'உறுப்பினர் & குடும்ப விவரங்களைத் திருத்தவும்',
+            'ஒதுக்கப்பட்ட கிராமங்களுக்கான மொத்த பதிவேற்றம், ஏற்றுமதி & அடையாள அட்டை அச்சிடவும்',
+            'மற்ற கிராமங்களின் உறுப்பினர்கள் உங்கள் அதிகார வரம்பிற்குள் வராது',
+          ]
+        : [
+            'Add & manage members only within your assigned village(s)',
+            'Edit member & family details for your jurisdiction',
+            'Bulk upload, export & print ID cards for assigned village(s)',
+            'Members outside your assigned village(s) are not accessible',
+          ];
+
+    return Container(
+      width: double.infinity,
+      decoration: BoxDecoration(
+        color: const Color(0xFFFFFBF7),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: const Color(0xFFE6D5C3)),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withOpacity(0.03),
+            blurRadius: 6,
+            offset: const Offset(0, 2),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          InkWell(
+            onTap: () => setState(() => _isCoordinatorScopeExpanded = !_isCoordinatorScopeExpanded),
+            borderRadius: BorderRadius.circular(12),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+              child: Row(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(8),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF5D1712).withOpacity(0.08),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: const Icon(Icons.location_on_outlined, color: Color(0xFF5D1712), size: 20),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Wrap(
+                      spacing: 8,
+                      runSpacing: 6,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Text(
+                          isTa
+                              ? 'ஒருங்கிணைப்பாளர் அதிகார வரம்பு & பொறுப்புகள்'
+                              : 'Coordinator Jurisdiction & Responsibilities',
+                          style: const TextStyle(
+                            fontSize: 14.5,
+                            fontWeight: FontWeight.bold,
+                            color: Color(0xFF5D1712),
+                          ),
+                        ),
+                        if (coordinatorId.isNotEmpty)
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                            decoration: BoxDecoration(
+                              color: Colors.white,
+                              borderRadius: BorderRadius.circular(20),
+                              border: Border.all(color: const Color(0xFFE6D5C3)),
+                            ),
+                            child: Text(
+                              'ID: $coordinatorId',
+                              style: const TextStyle(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w700,
+                                color: Color(0xFF5D1712),
+                              ),
+                            ),
+                          ),
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
+                          decoration: BoxDecoration(
+                            color: locations.isNotEmpty ? const Color(0xFFECFDF5) : const Color(0xFFFFF7ED),
+                            borderRadius: BorderRadius.circular(20),
+                            border: Border.all(
+                              color: locations.isNotEmpty ? const Color(0xFFA7F3D0) : const Color(0xFFFED7AA),
+                            ),
+                          ),
+                          child: Text(
+                            isTa
+                                ? 'ஒதுக்கப்பட்ட கிராமங்கள்: ${locations.length}'
+                                : '${locations.length} Assigned ${locations.length == 1 ? 'Village' : 'Villages'}',
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w700,
+                              color: locations.isNotEmpty ? const Color(0xFF047857) : const Color(0xFFC2410C),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Icon(
+                    _isCoordinatorScopeExpanded ? Icons.keyboard_arrow_up : Icons.keyboard_arrow_down,
+                    color: const Color(0xFF5D1712),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          if (_isCoordinatorScopeExpanded) ...[
+            const Divider(height: 1, color: Color(0xFFE6D5C3)),
+            Padding(
+              padding: const EdgeInsets.all(16),
+              child: LayoutBuilder(
+                builder: (context, constraints) {
+                  final bool isWide = constraints.maxWidth >= 780;
+                  final Widget assignedSection = Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        isTa ? 'ஒதுக்கப்பட்ட கிராமம் & அதிகார வரம்பு' : 'Assigned Village(s) & Jurisdiction',
+                        style: const TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.bold,
+                          color: Color(0xFF2D1B18),
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      if (scope == null && _isLoading)
+                        const Padding(
+                          padding: EdgeInsets.symmetric(vertical: 8),
+                          child: SizedBox(height: 18, width: 18, child: CircularProgressIndicator(strokeWidth: 2)),
+                        )
+                      else if (locations.isEmpty)
+                        Container(
+                          padding: const EdgeInsets.all(10),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFFFF7ED),
+                            borderRadius: BorderRadius.circular(8),
+                            border: Border.all(color: const Color(0xFFFED7AA)),
+                          ),
+                          child: Row(
+                            children: [
+                              const Icon(Icons.info_outline, size: 16, color: Color(0xFFC2410C)),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  isTa
+                                      ? 'உங்களுக்கு இன்னும் எந்த கிராமமும் ஒதுக்கப்படவில்லை. மேலாளரைத் தொடர்பு கொள்ளவும்.'
+                                      : 'No villages are currently assigned to your coordinator account. Contact a Manager.',
+                                  style: const TextStyle(fontSize: 12, color: Color(0xFF9A3412), fontWeight: FontWeight.w500),
+                                ),
+                              ),
+                            ],
+                          ),
+                        )
+                      else
+                        LayoutBuilder(
+                          builder: (context, secConstraints) {
+                            final int cols = secConstraints.maxWidth >= 380 ? 2 : 1;
+                            const double gap = 10.0;
+                            final double cardWidth = (secConstraints.maxWidth - (gap * (cols - 1))) / cols;
+                            return Wrap(
+                              spacing: gap,
+                              runSpacing: gap,
+                              children: locations.map((loc) {
+                                final village = (loc['village'] ?? '').toString().trim();
+                                final hierarchy = [
+                                  (loc['panchayat'] ?? '').toString().trim(),
+                                  (loc['taluk'] ?? '').toString().trim(),
+                                  (loc['district'] ?? '').toString().trim(),
+                                ].where((s) => s.isNotEmpty).join(' • ');
+                                return Container(
+                                  width: cardWidth,
+                                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+                                  decoration: BoxDecoration(
+                                    color: Colors.white,
+                                    borderRadius: BorderRadius.circular(8),
+                                    border: Border.all(color: const Color(0xFFE6D5C3)),
+                                  ),
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Row(
+                                        children: [
+                                          const Icon(Icons.home_work_outlined, size: 14, color: Color(0xFF5D1712)),
+                                          const SizedBox(width: 6),
+                                          Expanded(
+                                            child: Text(
+                                              village,
+                                              style: const TextStyle(
+                                                fontSize: 13,
+                                                fontWeight: FontWeight.bold,
+                                                color: Color(0xFF2D1B18),
+                                              ),
+                                              overflow: TextOverflow.ellipsis,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                      if (hierarchy.isNotEmpty) ...[
+                                        const SizedBox(height: 3),
+                                        Text(
+                                          hierarchy,
+                                          style: const TextStyle(fontSize: 11.5, color: Color(0xFF64748B)),
+                                          overflow: TextOverflow.ellipsis,
+                                        ),
+                                      ],
+                                    ],
+                                  ),
+                                );
+                              }).toList(),
+                            );
+                          },
+                        ),
+                    ],
+                  );
+
+                  final Widget responsibilitiesSection = Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        isTa
+                            ? 'அனுமதிக்கப்பட்ட உறுப்பினர் மேலாண்மை வரம்பு & பொறுப்புகள்'
+                            : 'Permitted Member Management Scope & Responsibilities',
+                        style: const TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.bold,
+                          color: Color(0xFF2D1B18),
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      ...scopeItems.asMap().entries.map((entry) {
+                        final isNotice = entry.key == scopeItems.length - 1;
+                        return Padding(
+                          padding: const EdgeInsets.only(bottom: 5),
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Padding(
+                                padding: const EdgeInsets.only(top: 2),
+                                child: Icon(
+                                  isNotice ? Icons.shield_outlined : Icons.check_circle_outline,
+                                  size: 14,
+                                  color: isNotice ? const Color(0xFFB45309) : const Color(0xFF047857),
+                                ),
+                              ),
+                              const SizedBox(width: 7),
+                              Expanded(
+                                child: Text(
+                                  entry.value,
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    color: isNotice ? const Color(0xFF92400E) : const Color(0xFF334155),
+                                    fontWeight: isNotice ? FontWeight.w600 : FontWeight.normal,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        );
+                      }),
+                    ],
+                  );
+
+                  if (isWide) {
+                    return Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(flex: 6, child: assignedSection),
+                        const SizedBox(width: 24),
+                        Expanded(flex: 5, child: responsibilitiesSection),
+                      ],
+                    );
+                  }
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      assignedSection,
+                      const SizedBox(height: 14),
+                      responsibilitiesSection,
+                    ],
+                  );
+                },
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
   }
 
   Widget _buildSearchBar(bool isTa) {

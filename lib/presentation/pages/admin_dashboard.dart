@@ -85,7 +85,7 @@ class _AdminDashboardState extends State<AdminDashboard> with SingleTickerProvid
       'titleEn': 'Reports & Requests',
       'titleTa': 'அறிக்கைகள் & கோரிக்கைகள்',
       'icon': Icons.assignment_outlined,
-      'items': ['Reports', 'Update Requests', 'Member Activity Log'],
+      'items': ['Reports', 'Received Applications', 'Update Requests', 'Member Activity Log'],
     },
   ];
 
@@ -792,9 +792,7 @@ class _AdminDashboardState extends State<AdminDashboard> with SingleTickerProvid
       FcmService.listenForegroundMessages((message) {
         if (!mounted) return;
         _fetchStats();
-        if (widget.userRole == 3) {
-          _fetchMemberNotifications();
-        }
+        _fetchMemberNotifications();
         final title = message.notification?.title ?? message.data['title'] ?? 'New Notification';
         final body = message.notification?.body ?? message.data['body'] ?? '';
         final target = message.data['target'] ?? message.data['page'] ?? '';
@@ -889,6 +887,7 @@ class _AdminDashboardState extends State<AdminDashboard> with SingleTickerProvid
       }
 
       // Fetch actual update requests count to ensure accuracy
+      _fetchMemberNotifications();
       final updateReqResponse = await http.get(Uri.parse('${ApiConfig.baseUrl}/api/update-requests?user_id=${widget.userId}&role=${widget.userRole}'));
       if (updateReqResponse.statusCode == 200) {
         final updateData = jsonDecode(updateReqResponse.body);
@@ -2231,6 +2230,9 @@ class _AdminDashboardState extends State<AdminDashboard> with SingleTickerProvid
         final isTa = Provider.of<LocaleProvider>(context, listen: false).locale.languageCode == 'ta';
         return isTa ? 'நன்கொடைகள்' : 'Donations';
       case 'Reports': return loc?.reports ?? title;
+      case 'Received Applications':
+        final isTa = Provider.of<LocaleProvider>(context, listen: false).locale.languageCode == 'ta';
+        return isTa ? 'புதிய பதிவு கோரிக்கைகள்' : 'New Registrations';
       case 'Update Requests': return loc?.updateRequests ?? title;
       case 'Payment Requests': return loc?.paymentRequests ?? title;
       case 'Doctors':
@@ -2522,9 +2524,11 @@ class _AdminDashboardState extends State<AdminDashboard> with SingleTickerProvid
                     const Spacer(),
                     if (widget.userRole != 3) ...[
                       _buildNotificationIcon(Icons.person_add_alt_1, Colors.orange, _notificationsCount, _seenUpdateRequestsCount, 'Update Requests'),
-                      const SizedBox(width: 12),
+                      const SizedBox(width: 4),
                       _buildNotificationIcon(Icons.notifications_none, Colors.red, _approvalsCount, _seenApprovalsCount, 'Received Applications'),
-                      const SizedBox(width: 12),
+                      const SizedBox(width: 4),
+                      _buildMemberNotificationIcon(iconColor: const Color(0xFFC49A3C)),
+                      const SizedBox(width: 4),
                     ] else ...[
                       _buildMemberNotificationIcon(),
                       const SizedBox(width: 12),
@@ -2718,6 +2722,8 @@ class _AdminDashboardState extends State<AdminDashboard> with SingleTickerProvid
                     _buildNotificationIcon(Icons.person_add_alt_1, Colors.orange, _notificationsCount, _seenUpdateRequestsCount, 'Update Requests'),
                     const SizedBox(width: 8),
                     _buildNotificationIcon(Icons.notifications_none, Colors.red, _approvalsCount, _seenApprovalsCount, 'Received Applications'),
+                    const SizedBox(width: 8),
+                    _buildMemberNotificationIcon(iconColor: const Color(0xFFC49A3C)),
                     const SizedBox(width: 12),
                   ] else ...[
                     _buildMemberNotificationIcon(),
@@ -2758,13 +2764,13 @@ class _AdminDashboardState extends State<AdminDashboard> with SingleTickerProvid
     );
   }
 
-  Widget _buildMemberNotificationIcon() {
+  Widget _buildMemberNotificationIcon({Color iconColor = Colors.red}) {
     return Badge(
       label: Text(_memberUnreadCount.toString()),
       isLabelVisible: _memberUnreadCount > 0,
       backgroundColor: Colors.red,
       child: IconButton(
-        icon: const Icon(Icons.notifications_none, color: Colors.red, size: 28),
+        icon: Icon(Icons.notifications_none, color: iconColor, size: 28),
         onPressed: _showMemberNotificationsDialog,
         tooltip: 'Notifications',
       ),
@@ -2794,6 +2800,100 @@ class _AdminDashboardState extends State<AdminDashboard> with SingleTickerProvid
               final title = item['title'] ?? 'Notification';
               final message = item['message'] ?? '';
               final rejectReason = item['reject_reason'] ?? '';
+              Map<String, dynamic>? meta;
+              final rawMeta = item['metadata'];
+              if (rawMeta is Map) {
+                meta = Map<String, dynamic>.from(rawMeta);
+              } else if (rawMeta is String && rawMeta.trim().isNotEmpty) {
+                try {
+                  final decoded = jsonDecode(rawMeta);
+                  if (decoded is Map) meta = Map<String, dynamic>.from(decoded);
+                } catch (_) {}
+              }
+              final String coordName = (meta?['coordinator_name'] ?? '').toString().trim();
+              final String coordId = (meta?['coordinator_id'] ?? '').toString().trim();
+              final String coordImg = (meta?['coordinator_image'] ?? '').toString().trim();
+              final List<String> assignedVillages = (meta?['villages'] is List)
+                  ? (meta!['villages'] as List).map((v) => v.toString().trim()).where((v) => v.isNotEmpty).toList()
+                  : [];
+              final String hierarchy = [
+                (meta?['panchayat'] ?? '').toString().trim(),
+                (meta?['taluk'] ?? '').toString().trim(),
+                (meta?['district'] ?? '').toString().trim(),
+              ].where((s) => s.isNotEmpty).join(' • ');
+              final bool hasCoordAssignment = coordName.isNotEmpty || assignedVillages.isNotEmpty;
+
+              Widget? buildCoordAssignmentBox({bool compact = false}) {
+                if (!hasCoordAssignment) return null;
+                final imgUrl = (coordImg.isNotEmpty && coordImg.toLowerCase() != 'null')
+                    ? '${ApiConfig.baseUrl}/assets/uploads/$coordImg'
+                    : null;
+                final initial = coordName.isNotEmpty ? coordName[0].toUpperCase() : 'C';
+                return Container(
+                  width: double.infinity,
+                  margin: EdgeInsets.only(top: compact ? 8 : 12),
+                  padding: EdgeInsets.all(compact ? 8 : 10),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(color: const Color(0xFFE6D5C3)),
+                  ),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    children: [
+                      CircleAvatar(
+                        radius: compact ? 18 : 22,
+                        backgroundColor: const Color(0xFF5D1712).withValues(alpha: 0.12),
+                        backgroundImage: imgUrl != null ? NetworkImage(imgUrl) : null,
+                        onBackgroundImageError: imgUrl != null ? (_, __) {} : null,
+                        child: imgUrl == null
+                            ? Text(
+                                initial,
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.bold,
+                                  color: Color(0xFF5D1712),
+                                ),
+                              )
+                            : null,
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              coordId.isNotEmpty ? '$coordName ($coordId)' : coordName,
+                              style: const TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.bold,
+                                color: Color(0xFF2D1B18),
+                              ),
+                            ),
+                            if (assignedVillages.isNotEmpty) ...[
+                              const SizedBox(height: 2),
+                              Text(
+                                'Village: ${assignedVillages.join(', ')}',
+                                style: const TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w600,
+                                  color: Color(0xFF5D1712),
+                                ),
+                              ),
+                            ],
+                            if (hierarchy.isNotEmpty) ...[
+                              const SizedBox(height: 1),
+                              Text(
+                                hierarchy,
+                                style: const TextStyle(fontSize: 11, color: Color(0xFF64748B)),
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                );
+              }
               final createdAtRaw = item['created_at'];
               String createdAt = '';
               if (createdAtRaw != null) {
@@ -2840,77 +2940,102 @@ class _AdminDashboardState extends State<AdminDashboard> with SingleTickerProvid
                   if (!context.mounted) return;
                   await showDialog(
                     context: context,
-                    builder: (detailCtx) => AlertDialog(
-                      backgroundColor: Colors.white,
-                      surfaceTintColor: Colors.transparent,
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                      title: Row(
-                        children: [
-                          Icon(
-                            cardIcon,
-                            color: cardIconColor,
-                            size: 22,
-                          ),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: Text(
-                              title,
-                              style: TextStyle(
-                                color: isNegative ? Colors.red.shade900 : const Color(0xFF2D1B18),
-                                fontWeight: FontWeight.bold,
-                                fontSize: 16,
+                    builder: (detailCtx) {
+                      final screenWidth = MediaQuery.of(detailCtx).size.width;
+                      final double dialogWidth = screenWidth < 540 ? screenWidth * 0.88 : 480.0;
+                      return AlertDialog(
+                        backgroundColor: Colors.white,
+                        surfaceTintColor: Colors.transparent,
+                        insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                        title: SizedBox(
+                          width: dialogWidth,
+                          child: Row(
+                            children: [
+                              Icon(
+                                cardIcon,
+                                color: cardIconColor,
+                                size: 22,
                               ),
-                            ),
-                          ),
-                        ],
-                      ),
-                      content: SingleChildScrollView(
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            if (createdAt.isNotEmpty) ...[
-                              Text(createdAt, style: const TextStyle(fontSize: 11, color: Colors.black54)),
-                              const SizedBox(height: 10),
-                            ],
-                            if (message.toString().isNotEmpty)
-                              Text(message.toString(), style: const TextStyle(fontSize: 14, color: Colors.black87, height: 1.4)),
-                            if (rejectReason.toString().trim().isNotEmpty) ...[
-                              const SizedBox(height: 12),
-                              Container(
-                                width: double.infinity,
-                                padding: const EdgeInsets.all(10),
-                                decoration: BoxDecoration(
-                                  color: Colors.red.shade50,
-                                  borderRadius: BorderRadius.circular(8),
-                                  border: Border.all(color: Colors.red.shade200),
-                                ),
-                                child: RichText(
-                                  text: TextSpan(
-                                    children: [
-                                      const TextSpan(
-                                        text: 'Reason: ',
-                                        style: TextStyle(fontWeight: FontWeight.bold, color: Colors.red, fontSize: 13),
-                                      ),
-                                      TextSpan(
-                                        text: rejectReason.toString(),
-                                        style: const TextStyle(color: Colors.black87, fontSize: 13),
-                                      ),
-                                    ],
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  title,
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    color: isNegative ? Colors.red.shade900 : const Color(0xFF2D1B18),
+                                    fontWeight: FontWeight.bold,
+                                    fontSize: 16,
                                   ),
                                 ),
                               ),
+                              IconButton(
+                                icon: const Icon(Icons.close, size: 20, color: Colors.black54),
+                                padding: EdgeInsets.zero,
+                                constraints: const BoxConstraints(),
+                                tooltip: 'Close',
+                                onPressed: () => Navigator.pop(detailCtx),
+                              ),
                             ],
-                          ],
+                          ),
                         ),
-                      ),
-                      actions: [
-                        TextButton(
-                          onPressed: () => Navigator.pop(detailCtx),
-                          child: const Text('Close', style: TextStyle(color: Color(0xFF5D1712))),
+                        content: ConstrainedBox(
+                          constraints: BoxConstraints(
+                            minWidth: dialogWidth,
+                            maxWidth: dialogWidth,
+                            maxHeight: 340,
+                          ),
+                          child: SingleChildScrollView(
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                if (createdAt.isNotEmpty) ...[
+                                  Text(createdAt, style: const TextStyle(fontSize: 11, color: Colors.black54)),
+                                  const SizedBox(height: 10),
+                                ],
+                                if (message.toString().isNotEmpty)
+                                  Text(message.toString(), style: const TextStyle(fontSize: 14, color: Colors.black87, height: 1.4)),
+                                if (buildCoordAssignmentBox(compact: false) != null) buildCoordAssignmentBox(compact: false)!,
+                                if (rejectReason.toString().trim().isNotEmpty) ...[
+                                  const SizedBox(height: 12),
+                                  Container(
+                                    width: double.infinity,
+                                    padding: const EdgeInsets.all(10),
+                                    decoration: BoxDecoration(
+                                      color: Colors.red.shade50,
+                                      borderRadius: BorderRadius.circular(8),
+                                      border: Border.all(color: Colors.red.shade200),
+                                    ),
+                                    child: RichText(
+                                      text: TextSpan(
+                                        children: [
+                                          const TextSpan(
+                                            text: 'Reason: ',
+                                            style: TextStyle(fontWeight: FontWeight.bold, color: Colors.red, fontSize: 13),
+                                          ),
+                                          TextSpan(
+                                            text: rejectReason.toString(),
+                                            style: const TextStyle(color: Colors.black87, fontSize: 13),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ],
+                            ),
+                          ),
                         ),
-                      ],
-                    ),
+                        actions: [
+                          TextButton(
+                            onPressed: () => Navigator.pop(detailCtx),
+                            child: const Text('Close', style: TextStyle(color: Color(0xFF5D1712))),
+                          ),
+                        ],
+                      );
+                    },
                   );
                 },
                 child: Container(
@@ -3001,6 +3126,7 @@ class _AdminDashboardState extends State<AdminDashboard> with SingleTickerProvid
                           ),
                         ),
                       ],
+                      if (buildCoordAssignmentBox(compact: true) != null) buildCoordAssignmentBox(compact: true)!,
                       if (rejectReason.toString().trim().isNotEmpty) ...[
                         const SizedBox(height: 8),
                         Container(
@@ -3080,15 +3206,21 @@ class _AdminDashboardState extends State<AdminDashboard> with SingleTickerProvid
                 ],
               ),
               content: SizedBox(
-                width: 450,
+                width: _memberNotifications.isEmpty ? 340 : 450,
                 child: _memberNotifications.isEmpty
                     ? const Padding(
-                        padding: EdgeInsets.symmetric(vertical: 32),
-                        child: Center(
-                          child: Text(
-                            'No notifications found.',
-                            style: TextStyle(color: Colors.black54, fontSize: 14),
-                          ),
+                        padding: EdgeInsets.symmetric(vertical: 24, horizontal: 12),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(Icons.notifications_none, size: 36, color: Colors.black26),
+                            SizedBox(height: 8),
+                            Text(
+                              'No notifications found.',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(color: Colors.black54, fontSize: 14),
+                            ),
+                          ],
                         ),
                       )
                     : ConstrainedBox(

@@ -39,7 +39,7 @@ class _ProfessionalsContentState extends State<ProfessionalsContent> {
   List<dynamic> _professionals = [];
   final TextEditingController _searchController = TextEditingController();
 
-  bool get _canManage => widget.userRole == 1 || widget.userRole == 4 || widget.userRole == 2;
+  bool get _canManage => widget.userRole == 1 || widget.userRole == 4;
 
   @override
   void initState() {
@@ -204,6 +204,27 @@ class _ProfessionalsContentState extends State<ProfessionalsContent> {
     final scrollCtrl = ScrollController();
     bool autoValidate = false;
     bool showScrollTop = false;
+    String? phoneDuplicateError;
+    String? emailDuplicateError;
+
+    String? validatePlaceField(String? val) {
+      if (val == null || val.trim().isEmpty) return null;
+      final text = val.trim();
+      if (text.length < 2) {
+        return isTamil ? 'குறைந்தது 2 எழுத்துகள் தேவை' : 'Minimum 2 characters required';
+      }
+      if (!RegExp(r'^[a-zA-Z\u0B80-\u0BFF\s\.\-\/,&()]+$').hasMatch(text)) {
+        return isTamil
+            ? 'எண்கள் மற்றும் சிறப்பு குறியீடுகள் அனுமதிக்கப்படாது'
+            : 'Numbers and special characters are not allowed';
+      }
+      if (!RegExp(r'[a-zA-Z\u0B80-\u0BFF]').hasMatch(text)) {
+        return isTamil
+            ? 'சரியான இடத்தின் பெயரை எழுத்துகளில் உள்ளிடவும்'
+            : 'Please enter a valid place name with letters';
+      }
+      return null;
+    }
 
     showDialog(
       context: context,
@@ -364,6 +385,29 @@ class _ProfessionalsContentState extends State<ProfessionalsContent> {
                                     Expanded(
                                       child: TextFormField(
                                         controller: specCtrl,
+                                        inputFormatters: [
+                                          FilteringTextInputFormatter.allow(
+                                            RegExp(r'[a-zA-Z\u0B80-\u0BFF\s\.\-\/,&()]'),
+                                          ),
+                                        ],
+                                        validator: (val) {
+                                          if (val == null || val.trim().isEmpty) return null;
+                                          final text = val.trim();
+                                          if (text.length < 2) {
+                                            return isTamil ? 'குறைந்தது 2 எழுத்துகள் தேவை' : 'Minimum 2 characters required';
+                                          }
+                                          if (!RegExp(r'^[a-zA-Z\u0B80-\u0BFF\s\.\-\/,&()]+$').hasMatch(text)) {
+                                            return isTamil
+                                                ? 'எண்கள் மற்றும் சிறப்பு குறியீடுகள் அனுமதிக்கப்படாது'
+                                                : 'Numbers and special characters are not allowed';
+                                          }
+                                          if (!RegExp(r'[a-zA-Z\u0B80-\u0BFF]').hasMatch(text)) {
+                                            return isTamil
+                                                ? 'சரியான துறை பெயரை எழுத்துகளில் உள்ளிடவும்'
+                                                : 'Please enter a valid specialization with letters';
+                                          }
+                                          return null;
+                                        },
                                         decoration: InputDecoration(
                                           labelText: isDoc
                                               ? (isTamil ? 'சிறப்பு மருத்துவத் துறை' : 'Specialization')
@@ -422,10 +466,28 @@ class _ProfessionalsContentState extends State<ProfessionalsContent> {
                                 const SizedBox(height: 14),
                                 TextFormField(
                                   controller: qualCtrl,
+                                  inputFormatters: [
+                                    FilteringTextInputFormatter.allow(
+                                      RegExp(r'[a-zA-Z0-9\u0B80-\u0BFF\s\.\-\/,&()]'),
+                                    ),
+                                  ],
                                   validator: (val) {
                                     final text = val?.trim() ?? '';
                                     if (text.isEmpty) {
                                       return isTamil ? 'கல்வித் தகுதியை உள்ளிடவும்' : 'Please enter education & qualifications';
+                                    }
+                                    if (text.length < 2) {
+                                      return isTamil ? 'குறைந்தது 2 எழுத்துகள் தேவை' : 'Minimum 2 characters required';
+                                    }
+                                    if (!RegExp(r'^[a-zA-Z0-9\u0B80-\u0BFF\s\.\-\/,&()]+$').hasMatch(text)) {
+                                      return isTamil
+                                          ? 'தவறான சிறப்பு குறியீடுகள் அனுமதிக்கப்படாது'
+                                          : 'Invalid special characters are not allowed';
+                                    }
+                                    if (!RegExp(r'[a-zA-Z\u0B80-\u0BFF]').hasMatch(text)) {
+                                      return isTamil
+                                          ? 'எண்கள் அல்லது குறியீடுகள் மட்டும் அனுமதிக்கப்படாது; சரியான தகுதியை உள்ளிடவும்'
+                                          : 'Please enter valid qualifications with letters (numbers/symbols alone not allowed)';
                                     }
                                     return null;
                                   },
@@ -455,6 +517,29 @@ class _ProfessionalsContentState extends State<ProfessionalsContent> {
                                 const SizedBox(height: 14),
                                 TextFormField(
                                   controller: workplaceCtrl,
+                                  inputFormatters: [
+                                    FilteringTextInputFormatter.allow(
+                                      RegExp(r'[a-zA-Z0-9\u0B80-\u0BFF\s\.\-\/,&()]'),
+                                    ),
+                                  ],
+                                  validator: (val) {
+                                    if (val == null || val.trim().isEmpty) return null;
+                                    final text = val.trim();
+                                    if (text.length < 2) {
+                                      return isTamil ? 'குறைந்தது 2 எழுத்துகள் தேவை' : 'Minimum 2 characters required';
+                                    }
+                                    if (!RegExp(r'^[a-zA-Z0-9\u0B80-\u0BFF\s\.\-\/,&()]+$').hasMatch(text)) {
+                                      return isTamil
+                                          ? 'தவறான சிறப்பு குறியீடுகள் அனுமதிக்கப்படாது'
+                                          : 'Invalid special characters are not allowed';
+                                    }
+                                    if (!RegExp(r'[a-zA-Z\u0B80-\u0BFF]').hasMatch(text)) {
+                                      return isTamil
+                                          ? 'எண்கள் அல்லது குறியீடுகள் மட்டும் அனுமதிக்கப்படாது'
+                                          : 'Please enter a valid workplace name with letters';
+                                    }
+                                    return null;
+                                  },
                                   decoration: InputDecoration(
                                     labelText: isDoc
                                         ? (isTamil ? 'பணிபுரியும் மருத்துவமனை / கிளினிக்' : 'Current Hospital / Clinic Workplace')
@@ -481,6 +566,12 @@ class _ProfessionalsContentState extends State<ProfessionalsContent> {
                                     Expanded(
                                       child: TextFormField(
                                         controller: nativeCtrl,
+                                        inputFormatters: [
+                                          FilteringTextInputFormatter.allow(
+                                            RegExp(r'[a-zA-Z\u0B80-\u0BFF\s\.\-\/,&()]'),
+                                          ),
+                                        ],
+                                        validator: validatePlaceField,
                                         decoration: InputDecoration(
                                           labelText: isTamil ? 'சொந்த ஊர் (Native Place)' : 'Native Place',
                                           hintText: isTamil ? 'எ.கா: அவல்பூந்துறை / ஓடக்கல்பாளையம்' : 'e.g. Avalpoondurai / Odakkalpalayam',
@@ -497,6 +588,12 @@ class _ProfessionalsContentState extends State<ProfessionalsContent> {
                                     Expanded(
                                       child: TextFormField(
                                         controller: birthCtrl,
+                                        inputFormatters: [
+                                          FilteringTextInputFormatter.allow(
+                                            RegExp(r'[a-zA-Z\u0B80-\u0BFF\s\.\-\/,&()]'),
+                                          ),
+                                        ],
+                                        validator: validatePlaceField,
                                         decoration: InputDecoration(
                                           labelText: isTamil ? 'பிறந்த இடம்' : 'Birth Place',
                                           hintText: isTamil ? 'எ.கா: கோயம்புத்தூர் / ஈரோடு' : 'e.g. Coimbatore / Erode',
@@ -518,6 +615,12 @@ class _ProfessionalsContentState extends State<ProfessionalsContent> {
                                     Expanded(
                                       child: TextFormField(
                                         controller: locCtrl,
+                                        inputFormatters: [
+                                          FilteringTextInputFormatter.allow(
+                                            RegExp(r'[a-zA-Z\u0B80-\u0BFF\s\.\-\/,&()]'),
+                                          ),
+                                        ],
+                                        validator: validatePlaceField,
                                         decoration: InputDecoration(
                                           labelText: isTamil ? 'தற்போதைய வசிப்பிடம் / நகரம்' : 'Current Residence / City',
                                           hintText: isTamil ? 'எ.கா: சென்னை / கோயம்புத்தூர்' : 'e.g. Chennai / Coimbatore',
@@ -539,6 +642,11 @@ class _ProfessionalsContentState extends State<ProfessionalsContent> {
                                           FilteringTextInputFormatter.digitsOnly,
                                           LengthLimitingTextInputFormatter(10),
                                         ],
+                                        onChanged: (_) {
+                                          if (phoneDuplicateError != null) {
+                                            setDialogState(() => phoneDuplicateError = null);
+                                          }
+                                        },
                                         validator: (val) {
                                           final text = val?.trim() ?? '';
                                           if (text.isEmpty) {
@@ -549,6 +657,18 @@ class _ProfessionalsContentState extends State<ProfessionalsContent> {
                                           }
                                           if (!RegExp(r'^[6-9]\d{9}$').hasMatch(text)) {
                                             return isTamil ? 'சரியான கைபேசி எண் (6-9)' : 'Valid 10-digit mobile number';
+                                          }
+                                          if (phoneDuplicateError != null) {
+                                            return phoneDuplicateError;
+                                          }
+                                          final existsLocal = _professionals.any((p) {
+                                            if (isEdit && p['id']?.toString() == item['id']?.toString()) return false;
+                                            return (p['phone'] ?? '').toString().trim() == text;
+                                          });
+                                          if (existsLocal) {
+                                            return isTamil
+                                                ? 'இந்த கைபேசி எண் ஏற்கனவே பதிவு செய்யப்பட்டுள்ளது'
+                                                : 'This mobile number is already registered';
                                           }
                                           return null;
                                         },
@@ -580,12 +700,30 @@ class _ProfessionalsContentState extends State<ProfessionalsContent> {
                                 TextFormField(
                                   controller: emailCtrl,
                                   keyboardType: TextInputType.emailAddress,
+                                  onChanged: (_) {
+                                    if (emailDuplicateError != null) {
+                                      setDialogState(() => emailDuplicateError = null);
+                                    }
+                                  },
                                   validator: (val) {
                                     if (val == null || val.trim().isEmpty) return null;
                                     final text = val.trim();
                                     final emailRegex = RegExp(r'^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$');
                                     if (!emailRegex.hasMatch(text)) {
                                       return isTamil ? 'சரியான மின்னஞ்சல் முகவரியை உள்ளிடவும்' : 'Enter a valid email address';
+                                    }
+                                    if (emailDuplicateError != null) {
+                                      return emailDuplicateError;
+                                    }
+                                    final normalized = text.toLowerCase();
+                                    final existsLocal = _professionals.any((p) {
+                                      if (isEdit && p['id']?.toString() == item['id']?.toString()) return false;
+                                      return (p['email'] ?? '').toString().trim().toLowerCase() == normalized;
+                                    });
+                                    if (existsLocal) {
+                                      return isTamil
+                                          ? 'இந்த மின்னஞ்சல் முகவரி ஏற்கனவே பதிவு செய்யப்பட்டுள்ளது'
+                                          : 'This email ID is already registered';
                                     }
                                     return null;
                                   },
@@ -759,15 +897,40 @@ class _ProfessionalsContentState extends State<ProfessionalsContent> {
                                 }
                                 _fetchProfessionals();
                               } else {
+                                String errMsg = isTamil ? 'பிழை: சேமிக்க முடியவில்லை' : 'Failed to save profile';
+                                try {
+                                  final errBody = jsonDecode(res.body);
+                                  final detail = errBody['detail'];
+                                  if (detail is Map) {
+                                    final field = detail['field']?.toString();
+                                    final msg = detail['message']?.toString() ?? errMsg;
+                                    if (field == 'phone') {
+                                      setDialogState(() {
+                                        autoValidate = true;
+                                        phoneDuplicateError = isTamil
+                                            ? 'இந்த கைபேசி எண் ஏற்கனவே பதிவு செய்யப்பட்டுள்ளது'
+                                            : msg;
+                                      });
+                                      formKey.currentState?.validate();
+                                      return;
+                                    } else if (field == 'email') {
+                                      setDialogState(() {
+                                        autoValidate = true;
+                                        emailDuplicateError = isTamil
+                                            ? 'இந்த மின்னஞ்சல் முகவரி ஏற்கனவே பதிவு செய்யப்பட்டுள்ளது'
+                                            : msg;
+                                      });
+                                      formKey.currentState?.validate();
+                                      return;
+                                    }
+                                    errMsg = msg;
+                                  } else if (detail != null) {
+                                    errMsg = detail.toString();
+                                  }
+                                } catch (_) {}
                                 if (ctx.mounted) {
                                   ScaffoldMessenger.of(ctx).showSnackBar(
-                                    SnackBar(
-                                      content: Text(
-                                        isTamil
-                                            ? 'பிழை: சேமிக்க முடியவில்லை'
-                                            : 'Error: ${res.body}',
-                                      ),
-                                    ),
+                                    SnackBar(content: Text(errMsg)),
                                   );
                                 }
                               }

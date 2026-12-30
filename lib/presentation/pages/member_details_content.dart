@@ -397,18 +397,61 @@ class _MemberDetailsContentState extends State<MemberDetailsContent> {
                     ),
                   ],
                 ),
-                ElevatedButton.icon(
-                  onPressed: () {
-                    final url = '${ApiConfig.baseUrl}/api/download-id-card/${widget.numericId}?origin=${Uri.base.origin}';
-                    launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
+                Builder(
+                  builder: (context) {
+                    final approvedStatus = (_userData?['Approvedstatus'] ?? _userData?['approvedstatus'] ?? '')
+                        .toString()
+                        .trim()
+                        .toLowerCase();
+                    final isApproved = approvedStatus == 'verified' || approvedStatus == 'approved';
+                    if (isApproved) {
+                      return ElevatedButton.icon(
+                        onPressed: () {
+                          final url = '${ApiConfig.baseUrl}/api/download-id-card/${widget.numericId}?origin=${Uri.base.origin}';
+                          launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
+                        },
+                        icon: const Icon(Icons.badge_outlined, size: 18),
+                        label: Text(isTamil ? 'அடையாள அட்டையைப் பதிவிறக்குக' : 'Download ID Card'),
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: const Color(0xFF5D1712),
+                          foregroundColor: Colors.white,
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                        ),
+                      );
+                    }
+                    final isRejectedMember = approvedStatus == 'rejected';
+                    return Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                      decoration: BoxDecoration(
+                        color: isRejectedMember ? Colors.red.shade50 : Colors.orange.shade50,
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(
+                          color: isRejectedMember ? Colors.red.shade200 : Colors.orange.shade200,
+                        ),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            isRejectedMember ? Icons.block : Icons.hourglass_top,
+                            size: 16,
+                            color: isRejectedMember ? Colors.red.shade700 : Colors.orange.shade800,
+                          ),
+                          const SizedBox(width: 6),
+                          Text(
+                            isRejectedMember
+                                ? (isTamil ? 'அடையாள அட்டை இல்லை (நிராகரிக்கப்பட்டது)' : 'ID Card Not Available (Rejected)')
+                                : (isTamil ? 'ஒப்புதலுக்குப் பிறகு அடையாள அட்டை கிடைக்கும்' : 'ID Card Available After Approval'),
+                            style: TextStyle(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w600,
+                              color: isRejectedMember ? Colors.red.shade700 : Colors.orange.shade800,
+                            ),
+                          ),
+                        ],
+                      ),
+                    );
                   },
-                  icon: const Icon(Icons.badge_outlined, size: 18),
-                  label: Text(isTamil ? 'அடையாள அட்டையைப் பதிவிறக்குக' : 'Download ID Card'),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: const Color(0xFF5D1712),
-                    foregroundColor: Colors.white,
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                  ),
                 ),
               ],
             ),

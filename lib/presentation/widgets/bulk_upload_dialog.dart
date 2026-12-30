@@ -1,7 +1,6 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:file_picker/file_picker.dart';
-import 'package:excel/excel.dart' hide Border;
 import 'dart:typed_data';
 import '../../utils/download_helper.dart' as dl;
 import 'package:http/http.dart' as http;
@@ -95,6 +94,7 @@ class _BulkUploadDialogState extends State<BulkUploadDialog> {
     FilePickerResult? result = await FilePicker.pickFiles(
       type: FileType.custom,
       allowedExtensions: ['csv'],
+      withData: true,
     );
 
     if (result != null) {
@@ -162,7 +162,10 @@ class _BulkUploadDialogState extends State<BulkUploadDialog> {
 
     // Client-side CSV validation
     try {
-      final text = utf8.decode(_selectedFile!.bytes!, allowMalformed: true);
+      var text = utf8.decode(_selectedFile!.bytes!, allowMalformed: true);
+      if (text.startsWith('\uFEFF')) {
+        text = text.substring(1);
+      }
       final lines = const LineSplitter().convert(text).where((l) => l.trim().isNotEmpty).toList();
       if (lines.isEmpty) {
         showStatusDialog(
@@ -175,7 +178,10 @@ class _BulkUploadDialogState extends State<BulkUploadDialog> {
       }
 
       final headerLine = lines.first;
-      final headers = headerLine.split(',').map((h) => h.replaceAll('"', '').replaceAll("'", "").trim().toLowerCase()).toList();
+      final headers = headerLine
+          .split(',')
+          .map((h) => h.replaceAll('"', '').replaceAll("'", "").replaceAll('*', '').trim().toLowerCase())
+          .toList();
 
       final hasMemberId = headers.any((h) => ['familymembershipid', 'membershipid', 'familyid', 'family_membership_id', 'memberid'].contains(h.replaceAll('_', '').replaceAll(' ', '')));
       final hasAmount = headers.any((h) => ['paidamount', 'paid_amount', 'amount', 'taxamount'].contains(h.replaceAll('_', '').replaceAll(' ', '')));
@@ -302,58 +308,23 @@ class _BulkUploadDialogState extends State<BulkUploadDialog> {
     }
   }
 
-  void _downloadSampleExcel() {
-    var excel = Excel.createExcel();
-    Sheet sheetObject = excel['Sheet1'];
-
-    List<CellValue> headers = [
-      TextCellValue('Familymembershipid'),
-      TextCellValue('membername'),
-      TextCellValue('mobile'),
-      TextCellValue('paidamount'),
-      TextCellValue('paymentdate'),
-      TextCellValue('paymenttype'),
-      TextCellValue('transactionid'),
-      TextCellValue('remarks'),
+  void _downloadSampleCsv() {
+    const csvLines = [
+      'Familymembershipid,membername,mobile,paidamount,paymentdate,paymenttype,transactionid,remarks',
+      'NMK00001,Arjun Kumar,9876543210,500,2026-05-20,Cash,,Annual payment',
+      'NMK00002,Priya Devi,9123456789,1000,2026-05-21,UPI,TXN12345678,GPay transfer',
     ];
-    sheetObject.appendRow(headers);
+    final csvContent = '\uFEFF${csvLines.join('\r\n')}\r\n';
+    final bytes = Uint8List.fromList(utf8.encode(csvContent));
+    dl.downloadBytes(bytes, 'sample_bulk_payment_format.csv');
 
-    List<CellValue> row1 = [
-      TextCellValue('NMK00001'),
-      TextCellValue('John Doe'),
-      TextCellValue('9876543210'),
-      TextCellValue('500'),
-      TextCellValue('2026-05-20'),
-      TextCellValue('Cash'),
-      TextCellValue(''),
-      TextCellValue('Annual payment'),
-    ];
-    sheetObject.appendRow(row1);
-
-    List<CellValue> row2 = [
-      TextCellValue('NMK00002'),
-      TextCellValue('Jane Smith'),
-      TextCellValue('9123456789'),
-      TextCellValue('1000'),
-      TextCellValue('2026-05-21'),
-      TextCellValue('UPI'),
-      TextCellValue('TXN12345678'),
-      TextCellValue('GPay'),
-    ];
-    sheetObject.appendRow(row2);
-
-    var fileBytes = excel.encode();
-    if (fileBytes != null) {
-      dl.downloadBytes(Uint8List.fromList(fileBytes), 'sample_bulk_payment_format.xlsx');
-      
-      if (mounted) {
-        showStatusDialog(
-          context,
-          title: 'Success',
-          message: 'Sample Excel format downloaded successfully.',
-          type: DialogType.success,
-        );
-      }
+    if (mounted) {
+      showStatusDialog(
+        context,
+        title: 'Success',
+        message: 'Sample CSV format downloaded successfully.',
+        type: DialogType.success,
+      );
     }
   }
 
@@ -468,27 +439,54 @@ class _BulkUploadDialogState extends State<BulkUploadDialog> {
                           ],
                         ),
                         const SizedBox(height: 16),
-                        const Text(
-                          'Expected Columns: Familymembershipid, membername, mobile, paidamount, paymentdate, paymenttype, transactionid, remarks',
-                          style: TextStyle(color: Colors.black45, fontSize: 12),
-                          textAlign: TextAlign.center,
+                        Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.all(12),
+                          decoration: BoxDecoration(
+                            color: Colors.white,
+                            borderRadius: BorderRadius.circular(8),
+                            border: Border.all(color: Colors.green.shade100),
+                          ),
+                          child: const Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'CSV Format & Instructions:',
+                                style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.bold, color: Color(0xFF198754)),
+                              ),
+                              SizedBox(height: 6),
+                              Text(
+                                '• Column Order: Familymembershipid *, membername, mobile, paidamount *, paymentdate, paymenttype, transactionid, remarks',
+                                style: TextStyle(fontSize: 11.5, color: Colors.black87, height: 1.4),
+                              ),
+                              SizedBox(height: 3),
+                              Text(
+                                '• Required (*): Familymembershipid (e.g. NMK00001) and paidamount (positive number, e.g. 500).',
+                                style: TextStyle(fontSize: 11.5, color: Colors.black87, height: 1.4),
+                              ),
+                              SizedBox(height: 3),
+                              Text(
+                                '• Optional: mobile (10 digits), paymentdate (YYYY-MM-DD), paymenttype (Cash / UPI / Bank / Cheque), transactionid, remarks.',
+                                style: TextStyle(fontSize: 11.5, color: Colors.black54, height: 1.4),
+                              ),
+                              SizedBox(height: 3),
+                              Text(
+                                '• Keep Row 1 headers unchanged, replace sample rows, and save as .csv (max 2MB).',
+                                style: TextStyle(fontSize: 11.5, color: Colors.blue, height: 1.4),
+                              ),
+                            ],
+                          ),
                         ),
-                        const SizedBox(height: 8),
-                        const Text(
-                          'Note: File Size should be below 2MB.',
-                          style: TextStyle(color: Colors.blue, fontSize: 12),
-                          textAlign: TextAlign.center,
-                        ),
-                        const SizedBox(height: 4),
+                        const SizedBox(height: 10),
                         InkWell(
-                          onTap: _downloadSampleExcel,
-                          child: Row(
+                          onTap: _downloadSampleCsv,
+                          child: const Row(
                             mainAxisAlignment: MainAxisAlignment.center,
-                            children: const [
-                              Icon(Icons.table_chart, color: Colors.blue, size: 16),
+                            children: [
+                              Icon(Icons.download_rounded, color: Colors.blue, size: 17),
                               SizedBox(width: 4),
                               Text(
-                                'Download Sample Excel Format',
+                                'Download Sample CSV Format',
                                 style: TextStyle(color: Colors.blue, fontSize: 13, fontWeight: FontWeight.bold),
                               ),
                             ],

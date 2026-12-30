@@ -91,6 +91,27 @@ class _UpdateRequestsContentState extends State<UpdateRequestsContent> {
               Text(" / ${AppLocalizations.of(context)?.memberUpdateRequestsTitle ?? 'Member Update Requests'}", style: const TextStyle(color: Colors.black45, fontSize: 14)),
             ],
           ),
+          const SizedBox(height: 12),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+            decoration: BoxDecoration(
+              color: const Color(0xFFFFF8E1),
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: const Color(0xFFFFE082)),
+            ),
+            child: const Row(
+              children: [
+                Icon(Icons.edit_note, size: 18, color: Color(0xFFB45309)),
+                SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    'Existing Member Profile Update Requests • Changes requested by already registered members',
+                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: Color(0xFF92400E)),
+                  ),
+                ),
+              ],
+            ),
+          ),
           const SizedBox(height: 16),
           
           // Table Section
@@ -120,7 +141,7 @@ class _UpdateRequestsContentState extends State<UpdateRequestsContent> {
                       controller: _horizontalScrollController,
                       scrollDirection: Axis.horizontal,
                       child: SizedBox(
-                        width: 1260, // 1180 + 80 for new action buttons
+                        width: 1410, // 1260 + 150 for Request Type column
                         child: Padding(
                           padding: const EdgeInsets.only(bottom: 10),
                           child: Column(
@@ -131,6 +152,7 @@ class _UpdateRequestsContentState extends State<UpdateRequestsContent> {
                               child: Row(
                                 children: [
                                   _buildHeaderCell(AppLocalizations.of(context)?.sNo.toUpperCase() ?? 'S.NO', 60),
+                                  _buildHeaderCell('REQUEST TYPE', 150),
                                   _buildHeaderCell(AppLocalizations.of(context)?.memberNameHeader ?? 'MEMBER NAME', 180),
                                    _buildHeaderCell(AppLocalizations.of(context)?.actionHeader.toUpperCase() ?? 'ACTION', 180),
                                   _buildHeaderCell(AppLocalizations.of(context)?.familyHeadHeader ?? 'FAMILY HEAD', 180),
@@ -218,6 +240,29 @@ class _UpdateRequestsContentState extends State<UpdateRequestsContent> {
       child: Row(
         children: [
           _buildDataCell((startIndex + index + 1).toString(), 60),
+          _buildDataCell(
+            '',
+            150,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+              decoration: BoxDecoration(
+                color: const Color(0xFFFFF8E1),
+                borderRadius: BorderRadius.circular(20),
+                border: Border.all(color: const Color(0xFFFFE082)),
+              ),
+              child: const Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(Icons.edit_note, size: 14, color: Color(0xFFB45309)),
+                  SizedBox(width: 4),
+                  Text(
+                    'Profile Update',
+                    style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Color(0xFFB45309)),
+                  ),
+                ],
+              ),
+            ),
+          ),
           _buildDataCell(req['Name'] ?? '-', 180, isBold: true),
           _buildDataCell('', 180, child: Row(
             mainAxisAlignment: MainAxisAlignment.center,
@@ -457,6 +502,7 @@ class _UpdateRequestsContentState extends State<UpdateRequestsContent> {
     showDialog(
       context: context,
       builder: (context) {
+        final rawExisting = Map<String, dynamic>.from(req);
         final data = Map<String, dynamic>.from(req);
         
         // Extract updated_data
@@ -573,10 +619,35 @@ class _UpdateRequestsContentState extends State<UpdateRequestsContent> {
                           const Divider(),
                           const SizedBox(height: 16),
                           const Text('Requested Updates', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Colors.orange)),
-                          const SizedBox(height: 16),
+                          const SizedBox(height: 4),
+                          const Text(
+                            'Review the current value and requested new value for each changed field:',
+                            style: TextStyle(fontSize: 12, color: Colors.black54),
+                          ),
+                          const SizedBox(height: 14),
                           ...updatedDataMap.entries.map((e) {
                             final key = e.key.toLowerCase();
-                            if (key == 'user_id' || key == 'role' || key == 'mobile_country_code' || key == 'whatsapp_country_code') {
+                            const hiddenUpdateKeys = {
+                              'user_id',
+                              'role',
+                              'mobile_country_code',
+                              'whatsapp_country_code',
+                              'actor_id',
+                              'actor_role',
+                              'actor_name',
+                              'data_verified',
+                              'data_verified_by',
+                              'data_verified_at',
+                              'exist_family_id',
+                              'is_show',
+                              'isshow',
+                              'request_id',
+                              'status',
+                              'created_at',
+                              'updated_at',
+                              'fcm_token',
+                            };
+                            if (hiddenUpdateKeys.contains(key)) {
                               return const SizedBox.shrink();
                             }
                             // Skip base64 or excessively large dumps
@@ -584,23 +655,141 @@ class _UpdateRequestsContentState extends State<UpdateRequestsContent> {
                               return const SizedBox.shrink();
                             }
                             final isImageField = key == 'member_image' || key == 'community_cert';
-                            final Map<String, String> friendlyLabels = {
-                              'member_image': 'PASSPORT PHOTO',
-                              'community_cert': 'COMMUNITY CERTIFICATE',
-                              'specialization': 'MEDICAL SPECIALIZATION',
-                              'qualifications': 'EDUCATION & QUALIFICATIONS',
-                              'workplace': 'CURRENT WORKPLACE',
-                              'experience_years': 'EXPERIENCE (YEARS)',
-                              'bio_summary': 'BIO / SUMMARY',
-                              'is_profile_published': 'PUBLISH IN DIRECTORY',
-                              'profile_publish_comments': 'COMMENTS / REASON',
+                            const Map<String, String> friendlyLabels = {
+                              'name': 'Name',
+                              'phone': 'Mobile Number',
+                              'whatsapp': 'WhatsApp Number',
+                              'email': 'Email Address',
+                              'dob': 'Date of Birth',
+                              'gender': 'Gender',
+                              'blood_group': 'Blood Group',
+                              'married': 'Marital Status',
+                              'alive_status': 'Alive Status',
+                              'relationship': 'Relationship',
+                              'valuvu': 'Valuvu',
+                              'thottam': 'Thottam',
+                              'kulam': 'Kulam',
+                              'education': 'Education',
+                              'profession': 'Profession',
+                              'business': 'Business',
+                              'business_website': 'Business Website',
+                              'district': 'Native District',
+                              'taluk': 'Native Taluk',
+                              'panchayat': 'Native Panchayat',
+                              'village': 'Native Village',
+                              'street': 'Door No & Street Name',
+                              'door_no': 'Door Number',
+                              'pincode': 'Native PIN Code',
+                              'cur_address_type': 'Current Address Type',
+                              'cur_state': 'Current State',
+                              'cur_district': 'Current District',
+                              'cur_taluk': 'Current Taluk',
+                              'cur_panchayat': 'Current Panchayat',
+                              'cur_village': 'Current Village',
+                              'cur_street': 'Current Street',
+                              'cur_door_no': 'Current Door No',
+                              'cur_pincode': 'Current PIN Code',
+                              'nri_country': 'NRI Country',
+                              'nri_state': 'NRI State',
+                              'nri_city': 'NRI City',
+                              'nri_zip': 'NRI Postal Code',
+                              'nri_full_address': 'NRI Full Address',
+                              'husband_name': 'Husband Name',
+                              'husband_dob': 'Husband DOB',
+                              'husband_mobile': 'Husband Mobile',
+                              'husband_kulam': 'Husband Kulam',
+                              'member_image': 'Passport Photo',
+                              'community_cert': 'Community Certificate',
+                              'specialization': 'Medical Specialization',
+                              'qualifications': 'Education & Qualifications',
+                              'workplace': 'Current Workplace',
+                              'experience_years': 'Experience (Years)',
+                              'bio_summary': 'Bio / Summary',
+                              'is_profile_published': 'Publish in Directory',
+                              'profile_publish_comments': 'Comments / Reason',
                             };
-                            final formattedKey = e.key.replaceAll(RegExp(r'(?<=[a-z])[A-Z]'), r' $0').replaceAll('_', ' ').toUpperCase();
-                            final labelText = friendlyLabels[key] ?? formattedKey;
+                            const Map<String, String> dbColumnMap = {
+                              'name': 'Name',
+                              'phone': 'Phonenumber',
+                              'whatsapp': 'Whatsappnumber',
+                              'email': 'Email',
+                              'dob': 'Dob',
+                              'gender': 'Gender',
+                              'blood_group': 'Bloodgroup',
+                              'married': 'Married',
+                              'alive_status': 'is_dead',
+                              'relationship': 'MemberRole',
+                              'valuvu': 'Valuvu',
+                              'thottam': 'Thottam',
+                              'kulam': 'Kulam',
+                              'education': 'Education',
+                              'profession': 'Profession',
+                              'business': 'Business',
+                              'business_website': 'BusinessWebsite',
+                              'district': 'District',
+                              'taluk': 'Taluk',
+                              'panchayat': 'Panchayat',
+                              'village': 'Village',
+                              'street': 'Street',
+                              'door_no': 'Doornumber',
+                              'pincode': 'Pincode',
+                              'cur_address_type': 'Curaddresstype',
+                              'cur_state': 'Curstate',
+                              'cur_district': 'Curdistrict',
+                              'cur_taluk': 'Curtaluk',
+                              'cur_panchayat': 'Curpanchayat',
+                              'cur_village': 'Curvillage',
+                              'cur_street': 'Curstreet',
+                              'cur_door_no': 'Curdoorno',
+                              'cur_pincode': 'Curpincode',
+                              'nri_country': 'Curnricountry',
+                              'nri_state': 'Curnristate',
+                              'nri_city': 'Curnricity',
+                              'nri_zip': 'Curnrizip',
+                              'nri_full_address': 'Curnrifulladdress',
+                              'husband_name': 'husband_name',
+                              'husband_dob': 'husband_dob',
+                              'husband_mobile': 'husband_mobile',
+                              'husband_kulam': 'husband_kulam',
+                              'is_profile_published': 'is_profile_published',
+                              'profile_publish_comments': 'profile_publish_comments',
+                              'specialization': 'specialization',
+                              'qualifications': 'qualifications',
+                              'workplace': 'workplace',
+                              'experience_years': 'experience_years',
+                              'bio_summary': 'bio_summary',
+                            };
+                            final formattedKey = e.key.replaceAll(RegExp(r'(?<=[a-z])[A-Z]'), r' $0').replaceAll('_', ' ');
+                            final labelText = friendlyLabels[key] ??
+                                (formattedKey.isNotEmpty
+                                    ? formattedKey[0].toUpperCase() + formattedKey.substring(1)
+                                    : e.key);
 
-                            String displayVal = e.value.toString();
-                            if (key == 'is_profile_published') {
-                              displayVal = (displayVal.toLowerCase() == 'true' || displayVal == '1') ? 'Yes' : 'No';
+                            String formatFieldVal(dynamic raw) {
+                              if (raw == null) return '-';
+                              final s = raw.toString().trim();
+                              if (s.isEmpty || s.toLowerCase() == 'null') return '-';
+                              if (key == 'is_profile_published') {
+                                return (s.toLowerCase() == 'true' || s == '1' || s.toLowerCase() == 'yes') ? 'Yes' : 'No';
+                              }
+                              if (key == 'alive_status') {
+                                if (s.toLowerCase() == 'true' || s == '1' || s.toLowerCase() == 'deceased') return 'Deceased';
+                                if (s.toLowerCase() == 'false' || s == '0' || s.toLowerCase() == 'alive') return 'Alive';
+                              }
+                              if (key == 'dob' || key == 'husband_dob') {
+                                return s.contains('T') ? s.split('T').first : s;
+                              }
+                              return s;
+                            }
+
+                            final dbCol = dbColumnMap[key];
+                            final oldVal = dbCol != null
+                                ? formatFieldVal(rawExisting[dbCol] ?? rawExisting[dbCol.toLowerCase()] ?? rawExisting[key])
+                                : '-';
+                            final displayVal = formatFieldVal(e.value);
+
+                            if (!isImageField && oldVal != '-' && oldVal == displayVal) {
+                              return const SizedBox.shrink();
                             }
                             if (isImageField && e.value.toString().isNotEmpty) {
                               final fileVal = e.value.toString();
@@ -709,33 +898,64 @@ class _UpdateRequestsContentState extends State<UpdateRequestsContent> {
                               );
                             }
 
-                            return Padding(
-                              padding: const EdgeInsets.only(bottom: 12),
-                              child: Row(
+                            return Container(
+                              margin: const EdgeInsets.only(bottom: 10),
+                              padding: const EdgeInsets.all(12),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFFFFFBF7),
+                                borderRadius: BorderRadius.circular(8),
+                                border: Border.all(color: const Color(0xFFE6D5C3)),
+                              ),
+                              child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
-                                  Expanded(
-                                    flex: 2,
-                                    child: Text(
-                                      labelText,
-                                      style: const TextStyle(fontWeight: FontWeight.w600, color: Colors.black54, fontSize: 13),
+                                  Text(
+                                    labelText,
+                                    style: const TextStyle(
+                                      fontWeight: FontWeight.bold,
+                                      color: Color(0xFF5D1712),
+                                      fontSize: 13,
                                     ),
                                   ),
-                                  const Text(':', style: TextStyle(fontWeight: FontWeight.w600, color: Colors.black54)),
-                                  const SizedBox(width: 12),
-                                  Expanded(
-                                    flex: 3,
-                                    child: Text(
-                                      displayVal,
-                                      style: const TextStyle(
-                                        color: Colors.orange,
-                                        fontSize: 14,
-                                        fontWeight: FontWeight.w600,
-                                        decoration: TextDecoration.underline,
-                                        decorationColor: Colors.green,
-                                        decorationThickness: 2.0,
+                                  const SizedBox(height: 6),
+                                  Wrap(
+                                    crossAxisAlignment: WrapCrossAlignment.center,
+                                    spacing: 8,
+                                    runSpacing: 6,
+                                    children: [
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                                        decoration: BoxDecoration(
+                                          color: Colors.grey.shade200,
+                                          borderRadius: BorderRadius.circular(6),
+                                        ),
+                                        child: Text(
+                                          'Current: $oldVal',
+                                          style: const TextStyle(
+                                            color: Color(0xFF475569),
+                                            fontSize: 12.5,
+                                            fontWeight: FontWeight.w500,
+                                          ),
+                                        ),
                                       ),
-                                    ),
+                                      const Icon(Icons.arrow_forward, size: 15, color: Color(0xFF64748B)),
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                                        decoration: BoxDecoration(
+                                          color: const Color(0xFFECFDF5),
+                                          borderRadius: BorderRadius.circular(6),
+                                          border: Border.all(color: const Color(0xFFA7F3D0)),
+                                        ),
+                                        child: Text(
+                                          'New: $displayVal',
+                                          style: const TextStyle(
+                                            color: Color(0xFF047857),
+                                            fontSize: 13,
+                                            fontWeight: FontWeight.bold,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
                                   ),
                                 ],
                               ),
